@@ -1,10 +1,10 @@
-# Radio
+# Windows Minimal Radio
 
-A super-minimal internet radio for Windows, with a focus on Ethiopian stations.
+A free, open-source, super-minimal **internet radio app for Windows 10 and 11**, with a focus on **Ethiopian radio stations**. Listen to Sheger FM, Fana FM, EBC, Ahadu, FM Addis and more live, plus stations from 40+ countries.
 
-<img src="docs/screenshot.png" width="320" alt="Radio app showing Fana FM 98.1">
+<img src="docs/screenshot.png" width="320" alt="Windows Minimal Radio app playing Fana FM 98.1">
 
-<img src="docs/mini.png" width="320" alt="Mini player">
+<img src="docs/mini.png" width="320" alt="Windows Minimal Radio mini player">
 
 ## Features
 
@@ -63,6 +63,6 @@ Contributions are welcome! Open an issue for bugs, ideas or a station that shoul
 
 ## License
 
-Radio is open source under the [MIT License](LICENSE).
+Windows Minimal Radio is open source under the [MIT License](LICENSE).
 
 The release download also includes Microsoft's WebView2 files (`Microsoft.Web.WebView2.Core.dll` and `WebView2Loader.dll`). They are Microsoft's, under Microsoft's own WebView2 SDK license, and are not covered by the MIT License. Station names and streams belong to their broadcasters.
