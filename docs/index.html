@@ -86,6 +86,10 @@
   .chip { background: rgba(0,0,0,.06); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; font-weight: 500; }
   .freqrow { display: flex; align-items: flex-start; margin-top: 30px; }
   .freq { font-family: var(--display); font-weight: 300; font-size: 104px; line-height: .9; letter-spacing: -.03em; }
+  .freq { display: flex; height: .9em; font-variant-numeric: tabular-nums; }
+  .rcol { position: relative; width: 1ch; height: .9em; overflow: hidden; }
+  .rcol span { position: absolute; left: 0; right: 0; top: 0; height: .9em; text-align: center; will-change: transform; }
+  .rcol.off { display: none; }
   .band { margin: 6px 0 0 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .16em; color: var(--accent); }
   .sname { font-size: 26px; font-weight: 600; margin-top: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .srow { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; color: var(--muted); font-size: 13.5px; }
@@ -326,6 +330,34 @@
     countEl.textContent = String(index + 1).padStart(2, "0") + " / " + String(S.length).padStart(2, "0");
     for (const el of [nameEl, genreEl]) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 }); }
   }
+  // Rolling digits: each column turns like a picker wheel, driven by the gliding frequency.
+  const cols = [];
+  freqEl.textContent = "";
+  for (let i = 0; i < 4; i++) {
+    const c = document.createElement("span"), a = document.createElement("span"), b = document.createElement("span");
+    c.className = "rcol"; c.append(a, b); freqEl.append(c); cols.push({ c, a, b });
+    if (i === 2) { const d = document.createElement("span"); d.textContent = "."; freqEl.append(d); }
+  }
+  let lastT = null;
+  function roll(v) {
+    const t = Math.round(v * 1e5) / 1e4;              // value in tenths
+    if (t === lastT) return; lastT = t;
+    const n = Math.floor(t), f0 = t - n;
+    cols[0].c.classList.toggle("off", t < 990);
+    let w = 1;
+    for (let i = 3; i >= 0; i--) {
+      const carry = n % w === w - 1;
+      const f = (i === 3 || carry) ? f0 : 0;
+      const whole = Math.floor(n / w), d = whole % 10;
+      const col = cols[i];
+      const label = x => (i === 0 && x % 10 === 0) ? "" : String(x % 10);
+      col.a.textContent = label(whole); col.b.textContent = label(whole + 1);
+      col.a.style.transform = "translateY(" + (-f * 100) + "%)"; col.b.style.transform = "translateY(" + ((1 - f) * 100) + "%)";
+      col.a.style.opacity = 1 - f * 0.85; col.b.style.opacity = 0.15 + f * 0.85;
+      w *= 10;
+    }
+  }
+
   function draw() {
     const w = dial.clientWidth, h = dial.clientHeight, dpr = window.devicePixelRatio || 1;
     if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
@@ -352,7 +384,8 @@
   }
   function render() {
     const txt = shown.toFixed(1);
-    if (freqEl.textContent !== txt) { freqEl.textContent = txt; ambient.textContent = txt; }
+    if (ambient.textContent !== txt) { ambient.textContent = txt; freqEl.setAttribute("aria-label", S[index][0].toFixed(1)); }
+    roll(shown);
     draw();
   }
   function tick() {

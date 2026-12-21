@@ -190,6 +190,7 @@ namespace MinimalRadio
         Grid stage;
         Viewbox ambient;
         TextBlock ambientFreq;
+        Roller freqRoll, ambientRoll;
         readonly ScaleTransform cardScale = new ScaleTransform(1, 1);
         TextBlock freqText, bandText, nameText, genreText, statusText, countText, chipText;
         CoreWebView2Controller web;      // hidden browser engine for stations that only stream through their official player
@@ -326,7 +327,8 @@ namespace MinimalRadio
             var freqRow = new StackPanel { Orientation = Orientation.Horizontal };
             freqText = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.Light, FontSize = 108, Foreground = Ink, Margin = new Thickness(-7, -20, 0, -16) };
             System.Windows.Documents.Typography.SetNumeralAlignment(freqText, FontNumeralAlignment.Tabular);
-            freqRow.Children.Add(freqText);
+            freqRoll = new Roller(108, Ink) { Margin = new Thickness(-7, 0, 0, 0) };
+            freqRow.Children.Add(freqRoll);   // freqText stays as the plain-text copy other code reads
             bandText = Label("FM", Accent);
             bandText.VerticalAlignment = VerticalAlignment.Top; bandText.Margin = new Thickness(8, 16, 0, 0);
             freqRow.Children.Add(bandText);
@@ -435,7 +437,8 @@ namespace MinimalRadio
             // full-screen stage: when maximized the card keeps floating, centred, with the frequency huge and faint behind it
             ambientFreq = new TextBlock { FontSize = 200, FontWeight = FontWeights.Light, Foreground = AmbientInk, Text = freqText.Text };
             System.Windows.Documents.Typography.SetNumeralAlignment(ambientFreq, FontNumeralAlignment.Tabular);
-            ambient = new Viewbox { Stretch = Stretch.Uniform, Child = ambientFreq, Margin = new Thickness(60), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            ambientRoll = new Roller(200, AmbientInk);
+            ambient = new Viewbox { Stretch = Stretch.Uniform, Child = ambientRoll, Margin = new Thickness(60), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
             stage = new Grid { Background = Brushes.Transparent };
             stage.Children.Add(ambient);
             stage.Children.Add(card);
@@ -831,6 +834,7 @@ namespace MinimalRadio
                 card.Effect = new DropShadowEffect { BlurRadius = 60, ShadowDepth = 14, Direction = 270, Opacity = 0.18 };
                 stage.Background = Backdrop;
                 ambientFreq.Text = freqText.Text;
+                if (stations.Length == 0) ambientRoll.SetDash(); else ambientRoll.Set(visualFreq);
                 ambient.Visibility = Visibility.Visible;
                 maxIcon.Data = RestoreGeo;
             }
@@ -1087,7 +1091,8 @@ namespace MinimalRadio
             if (dial == null) return;
             tickShift.X = dial.ActualWidth / 2 - (visualFreq - FMin) / 0.1 * Px;
             freqText.Text = stations.Length == 0 ? "—" : visualFreq.ToString("0.0", CultureInfo.InvariantCulture);
-            if (maximized && ambientFreq.Text != freqText.Text) ambientFreq.Text = freqText.Text;
+            if (stations.Length == 0) freqRoll.SetDash(); else freqRoll.Set(visualFreq);
+            if (maximized) { ambientFreq.Text = freqText.Text; if (stations.Length == 0) ambientRoll.SetDash(); else ambientRoll.Set(visualFreq); }
         }
 
         int NearestStation(double f)
@@ -1546,5 +1551,79 @@ namespace MinimalRadio
             }
             catch { }
         }
+    }
+
+    // A frequency readout whose digits roll into place like an odometer / picker wheel.
+    // Each column is driven by the continuous value, so tuning up rolls digits up and tuning down rolls them down.
+    class Roller : StackPanel
+    {
+        const int Cols = 4;                       // columns: hundreds, tens, ones (MHz) and tenths
+        readonly double lh, top, cw;
+        readonly Canvas[] col = new Canvas[Cols];
+        readonly TextBlock[] cur = new TextBlock[Cols], nxt = new TextBlock[Cols];
+        readonly TextBlock dash;
+        double last = double.NaN;
+
+        public Roller(double size, Brush ink)
+        {
+            Orientation = Orientation.Horizontal;
+            lh = size; top = -size * 0.185;
+            var ff = new FontFamily("Segoe UI");
+            var tf = new Typeface(ff, FontStyles.Normal, FontWeights.Light, FontStretches.Normal);
+            Func<string, double> w = t => new FormattedText(t, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, size, Brushes.Black).WidthIncludingTrailingWhitespace;
+            cw = Enumerable.Range(0, 10).Max(d => w(d.ToString()));
+            Func<TextBlock> mk = () => new TextBlock { FontFamily = ff, FontWeight = FontWeights.Light, FontSize = size, Foreground = ink, Width = cw, TextAlignment = TextAlignment.Center };
+            for (int i = 0; i < Cols; i++)
+            {
+                col[i] = new Canvas { Width = cw, Height = lh, ClipToBounds = true };
+                cur[i] = mk(); nxt[i] = mk();
+                col[i].Children.Add(cur[i]); col[i].Children.Add(nxt[i]);
+                Children.Add(col[i]);
+                if (i == 2)
+                {
+                    var dot = mk(); dot.Text = "."; dot.Width = double.NaN;
+                    var dc = new Canvas { Width = w("."), Height = lh, ClipToBounds = true };
+                    Canvas.SetTop(dot, top); dc.Children.Add(dot); Children.Add(dc);
+                }
+            }
+            dash = mk(); dash.Text = "\u2014"; dash.Width = double.NaN; dash.Margin = new Thickness(0, top, 0, 0); dash.Height = lh - top; dash.Visibility = Visibility.Collapsed;
+            Children.Add(dash);
+            Height = lh;
+        }
+
+        public void SetDash()
+        {
+            if (double.IsNaN(last) && dash.Visibility == Visibility.Visible) return;
+            last = double.NaN;
+            foreach (UIElement c in Children) c.Visibility = c == dash ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        public void Set(double value)
+        {
+            double t = Math.Round(value * 10, 4);      // value in tenths, e.g. 969.42
+            if (t == last) return;
+            if (double.IsNaN(last)) foreach (UIElement c in Children) c.Visibility = c == dash ? Visibility.Collapsed : Visibility.Visible;
+            last = t;
+            double whole = Math.Floor(t), frac0 = t - whole;
+            long n = (long)whole;
+            col[0].Visibility = t >= 990 ? Visibility.Visible : Visibility.Collapsed;   // the leading 1 appears from 99.0 up
+            long weight = 1;
+            for (int i = Cols - 1; i >= 0; i--)
+            {
+                long below = n % weight;                                  // digits to the right of this column
+                bool carry = below == weight - 1;                         // they're all 9s: this column rolls with the last one
+                double f = (i == Cols - 1 || carry) ? frac0 : 0;
+                long d = (n / weight) % 10, dn = (d + 1) % 10;
+                cur[i].Text = Digit(i, d, n / weight); nxt[i].Text = Digit(i, dn, n / weight + 1);
+                double off = f * lh;
+                Canvas.SetTop(cur[i], top - off);
+                Canvas.SetTop(nxt[i], top + lh - off);
+                cur[i].Opacity = 1 - f * 0.85;
+                nxt[i].Opacity = 0.15 + f * 0.85;
+                weight *= 10;
+            }
+        }
+
+        static string Digit(int column, long d, long whole) { return column == 0 && whole % 10 == 0 ? "" : d.ToString(); }
     }
 }
