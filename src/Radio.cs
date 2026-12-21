@@ -245,6 +245,7 @@ namespace MinimalRadio
             ContentRendered += delegate {
                 var args = Environment.GetCommandLineArgs();
                 if (Array.IndexOf(args, "--mini") > 0) ToggleMini();
+                if (mini && Array.IndexOf(args, "--island-open") > 0) SetIsland(true);
                 else if (Array.IndexOf(args, "--max") > 0) ToggleMaximize();
                 if (!locAsked && !mini) { locAsked = true; SaveSettings(); ShowLocCard(true); }   // asked once; "Near me" in the picker any time later
             };
@@ -586,37 +587,124 @@ namespace MinimalRadio
             return b;
         }
 
-        // The mini player: dot · station · frequency · ‹ ▶ › · expand
+        // ================= island (mini player) =================
+        // A slim black pill at the top centre of the screen. Compact it shows the station and a little
+        // equalizer; hover and it grows to show the controls.
+        const double IslandW = 214, IslandH = 38, IslandOpenW = 352, IslandOpenH = 68;
+        static readonly Brush IslandInk = Frozen(Color.FromRgb(0x0E, 0x0E, 0x0E));
+        static readonly Brush IslandText = Frozen(Color.FromRgb(0xF4, 0xF2, 0xEE));
+        static readonly Brush IslandMuted = Frozen(Color.FromRgb(0x8E, 0x8A, 0x82));
+        static readonly Brush IslandHover = Frozen(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+        Grid islandCompact, islandFull;
+        TextBlock islandName;
+        Ellipse islandDot;
+        readonly List<ScaleTransform> eqBars = new List<ScaleTransform>();
+        readonly List<Rectangle> eqRects = new List<Rectangle>();
+        bool islandOpen, eqRunning;
+        readonly DispatcherTimer islandCollapse = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
+
+        FrameworkElement IslandBtn(Geometry geo, bool filled, double size, Action onClick, out ShapePath glyph)
+        {
+            var p = new ShapePath { Data = geo, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Stretch = Stretch.Uniform };
+            if (filled) { p.Fill = IslandInk; p.Width = size * 0.34; p.Height = size * 0.34; }
+            else { p.Stroke = IslandText; p.StrokeThickness = 1.6; p.StrokeStartLineCap = PenLineCap.Round; p.StrokeEndLineCap = PenLineCap.Round; p.StrokeLineJoin = PenLineJoin.Round; p.Width = size * 0.26; p.Height = size * 0.34; }
+            var b = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = filled ? IslandText : Brushes.Transparent, Cursor = Cursors.Hand, Child = p, VerticalAlignment = VerticalAlignment.Center };
+            var sc = new ScaleTransform(1, 1); b.RenderTransformOrigin = new Point(0.5, 0.5); b.RenderTransform = sc;
+            if (!filled) { b.MouseEnter += delegate { b.Background = IslandHover; }; b.MouseLeave += delegate { b.Background = Brushes.Transparent; Pop(sc, 1); }; }
+            else b.MouseLeave += delegate { Pop(sc, 1); };
+            b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(sc, 0.86); };
+            b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(sc, 1); onClick(); };
+            glyph = p;
+            return b;
+        }
+
         Border BuildPill()
         {
-            var g = new Grid { Margin = new Thickness(18, 0, 8, 0) };
+            // compact: ● Station name ............ ▮▮▮
+            islandCompact = new Grid { Margin = new Thickness(15, 0, 15, 0) };
+            islandCompact.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            islandCompact.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            islandCompact.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            islandDot = new Ellipse { Width = 6, Height = 6, Fill = IslandMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) };
+            islandCompact.Children.Add(islandDot);
+            islandName = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = IslandText, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            Grid.SetColumn(islandName, 1); islandCompact.Children.Add(islandName);
+            var eq = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Height = 14, Margin = new Thickness(10, 0, 0, 0) };
+            for (int i = 0; i < 4; i++)
+            {
+                var t = new ScaleTransform(1, 0.25);
+                var bar = new Rectangle { Width = 2.6, Height = 14, RadiusX = 1.3, RadiusY = 1.3, Fill = IslandMuted, Margin = new Thickness(i == 0 ? 0 : 2.2, 0, 0, 0), RenderTransformOrigin = new Point(0.5, 1), RenderTransform = t, VerticalAlignment = VerticalAlignment.Bottom };
+                eq.Children.Add(bar); eqRects.Add(bar);
+                eqBars.Add(t);
+            }
+            Grid.SetColumn(eq, 2); islandCompact.Children.Add(eq);
+
+            // open: ● Station / 98.1 FM · Country      ‹  ▶  ›  ⤢
+            islandFull = new Grid { Margin = new Thickness(20, 0, 10, 0), Opacity = 0, IsHitTestVisible = false };
             foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto })
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
-            miniDot = new Ellipse { Width = 7, Height = 7, Fill = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 11, 0) };
-            g.Children.Add(miniDot);
+                islandFull.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            miniDot = new Ellipse { Width = 7, Height = 7, Fill = IslandMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 11, 0) };
+            islandFull.Children.Add(miniDot);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 1) };
-            miniName = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis };
-            miniFreq = new TextBlock { FontSize = 10.5, Foreground = Muted, Margin = new Thickness(0, 1, 0, 0) };
+            miniName = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = IslandText, TextTrimming = TextTrimming.CharacterEllipsis };
+            miniFreq = new TextBlock { FontSize = 10.5, Foreground = IslandMuted, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             System.Windows.Documents.Typography.SetNumeralAlignment(miniFreq, FontNumeralAlignment.Tabular);
             text.Children.Add(miniName); text.Children.Add(miniFreq);
-            Grid.SetColumn(text, 1); g.Children.Add(text);
+            Grid.SetColumn(text, 1); islandFull.Children.Add(text);
             ShapePath ig;
-            var prev = SmallBtn(Geometry.Parse("M 6,0 L 0,6 L 6,12"), false, 30, () => Step(-1), out ig); Grid.SetColumn(prev, 2); g.Children.Add(prev);
-            var play = SmallBtn(PlayGeo, true, 36, TogglePlay, out miniPlay); Grid.SetColumn(play, 3); g.Children.Add(play);
-            ((FrameworkElement)play).Margin = new Thickness(2, 0, 2, 0);
-            var next = SmallBtn(Geometry.Parse("M 0,0 L 6,6 L 0,12"), false, 30, () => Step(1), out ig); Grid.SetColumn(next, 4); g.Children.Add(next);
-            var expand = SmallBtn(Geometry.Parse("M 0,4 V 0 H 4 M 8,4 V 8 H 4 M 0,0 L 3,3 M 8,8 L 5,5"), false, 30, ToggleMini, out ig);
-            ((FrameworkElement)expand).ToolTip = "Full radio (M)"; ((FrameworkElement)expand).Margin = new Thickness(4, 0, 0, 0);
-            Grid.SetColumn(expand, 5); g.Children.Add(expand);
+            var prev = IslandBtn(Geometry.Parse("M 6,0 L 0,6 L 6,12"), false, 30, () => Step(-1), out ig); Grid.SetColumn(prev, 2); islandFull.Children.Add(prev);
+            var play = IslandBtn(PlayGeo, true, 38, TogglePlay, out miniPlay); Grid.SetColumn(play, 3); islandFull.Children.Add(play);
+            play.Margin = new Thickness(3, 0, 3, 0);
+            var next = IslandBtn(Geometry.Parse("M 0,0 L 6,6 L 0,12"), false, 30, () => Step(1), out ig); Grid.SetColumn(next, 4); islandFull.Children.Add(next);
+            var expand = IslandBtn(Geometry.Parse("M 0,4 V 0 H 4 M 8,4 V 8 H 4 M 0,0 L 3,3 M 8,8 L 5,5"), false, 30, ToggleMini, out ig);
+            expand.ToolTip = "Full radio (M)"; expand.Margin = new Thickness(4, 0, 0, 0);
+            Grid.SetColumn(expand, 5); islandFull.Children.Add(expand);
 
-            var b = new Border { Width = 300, Height = 58, CornerRadius = new CornerRadius(29), Background = Bg, Margin = new Thickness(14), Child = g,
-                Visibility = Visibility.Collapsed, Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 5, Direction = 270, Opacity = 0.2 } };
+            var content = new Grid(); content.Children.Add(islandCompact); content.Children.Add(islandFull);
+            var b = new Border { Width = IslandW, Height = IslandH, CornerRadius = new CornerRadius(IslandH / 2), Background = IslandInk, Child = content, ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0), Cursor = Cursors.Hand,
+                Visibility = Visibility.Collapsed, Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Direction = 270, Opacity = 0.28 } };
+            b.SizeChanged += delegate { b.CornerRadius = new CornerRadius(b.ActualHeight / 2); };   // true pill ends while it grows
+            b.MouseEnter += delegate { islandCollapse.Stop(); SetIsland(true); };
+            b.MouseLeave += delegate { islandCollapse.Stop(); islandCollapse.Start(); };
+            islandCollapse.Tick += delegate { islandCollapse.Stop(); SetIsland(false); };
             b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
                 if (e.ClickCount == 2) { ToggleMini(); return; }
                 try { DragMove(); } catch { }
                 miniLeft = Left; miniTop = Top;
             };
             return b;
+        }
+
+        void SetIsland(bool open)
+        {
+            if (open == islandOpen) return;
+            islandOpen = open;
+            var spring = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
+            var dur = TimeSpan.FromMilliseconds(open ? 360 : 280);
+            pill.BeginAnimation(WidthProperty, new DoubleAnimation(open ? IslandOpenW : IslandW, dur) { EasingFunction = spring });
+            pill.BeginAnimation(HeightProperty, new DoubleAnimation(open ? IslandOpenH : IslandH, dur) { EasingFunction = spring });
+            islandCompact.BeginAnimation(OpacityProperty, new DoubleAnimation(open ? 0 : 1, TimeSpan.FromMilliseconds(open ? 120 : 200)) { BeginTime = TimeSpan.FromMilliseconds(open ? 0 : 120) });
+            islandFull.BeginAnimation(OpacityProperty, new DoubleAnimation(open ? 1 : 0, TimeSpan.FromMilliseconds(open ? 220 : 100)) { BeginTime = TimeSpan.FromMilliseconds(open ? 110 : 0) });
+            islandFull.IsHitTestVisible = open;
+        }
+
+        void SetEqualizer(bool on)
+        {
+            if (on == eqRunning) return;
+            eqRunning = on;
+            var rnd = new Random(7);
+            for (int i = 0; i < eqBars.Count; i++)
+            {
+                eqRects[i].Fill = on ? Accent : IslandMuted;
+                if (on)
+                {
+                    var a = new DoubleAnimation(0.25 + 0.15 * rnd.NextDouble(), 0.75 + 0.25 * rnd.NextDouble(), TimeSpan.FromMilliseconds(260 + 90 * ((i * 3) % 4)))
+                        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+                    eqBars[i].BeginAnimation(ScaleTransform.ScaleYProperty, a);
+                }
+                else eqBars[i].BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.25, TimeSpan.FromMilliseconds(200)));
+            }
         }
 
         void ToggleMini()
@@ -628,15 +716,13 @@ namespace MinimalRadio
                 if (maximized) ToggleMaximize();
                 miniRestore = new Rect(Left, Top, Width, Height);
                 card.Visibility = Visibility.Collapsed; pill.Visibility = Visibility.Visible;
-                Width = 328; Height = 86;
+                islandOpen = true; SetIsland(false);
+                Width = IslandOpenW + 48; Height = IslandOpenH + 40;
                 if (double.IsNaN(miniLeft))
                 {
-                    // first time: bottom-right corner of the screen
-                    var wa = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
-                    var src = PresentationSource.FromVisual(this);
-                    var m = src != null ? src.CompositionTarget.TransformFromDevice : Matrix.Identity;
-                    var br = m.Transform(new Point(wa.Right, wa.Bottom));
-                    miniLeft = br.X - Width - 10; miniTop = br.Y - Height - 10;
+                    // dock at the top centre of the main screen, like an island
+                    var wa = SystemParameters.WorkArea;
+                    miniLeft = wa.Left + (wa.Width - Width) / 2; miniTop = wa.Top;
                 }
                 Left = miniLeft; Top = miniTop;
                 Topmost = true;
@@ -646,22 +732,25 @@ namespace MinimalRadio
             {
                 miniLeft = Left; miniTop = Top;
                 Topmost = false;
+                islandCollapse.Stop();
                 pill.Visibility = Visibility.Collapsed; card.Visibility = Visibility.Visible;
                 Left = miniRestore.Left; Top = miniRestore.Top; Width = miniRestore.Width; Height = miniRestore.Height;
             }
             mini = !mini;
         }
 
-        // mirror the big player's state onto the pill
+        // mirror the big player's state onto the island
         void SyncMini()
         {
-            if (miniName.Text != nameText.Text) miniName.Text = nameText.Text;
+            if (miniName.Text != nameText.Text) { miniName.Text = nameText.Text; islandName.Text = nameText.Text; }
             string f = bandText.Text.Replace("\u200A", "").Trim() == "WEB" ? "Web radio" : freqText.Text + " FM";
             f += " · " + chipText.Text.Replace("\u200A", "");
             if (miniFreq.Text != f) miniFreq.Text = f;
             if (miniPlay.Data != playIcon.Data) { miniPlay.Data = playIcon.Data; miniPlay.Margin = new Thickness(playIcon.Data == PlayGeo ? 2 : 0, 0, 0, 0); }
-            if (miniDot.Fill != liveDot.Fill) miniDot.Fill = liveDot.Fill;
-            if (miniDot.Opacity != liveDot.Opacity) miniDot.Opacity = liveDot.Opacity;
+            var dotFill = liveDot.Fill == Muted ? IslandMuted : (liveDot.Fill == Ink ? IslandText : liveDot.Fill);
+            if (miniDot.Fill != dotFill) { miniDot.Fill = dotFill; islandDot.Fill = dotFill; }
+            if (miniDot.Opacity != liveDot.Opacity) { miniDot.Opacity = liveDot.Opacity; islandDot.Opacity = liveDot.Opacity; }
+            SetEqualizer(playing && liveDot.Fill == Accent);
         }
 
         static void Pop(ScaleTransform t, double to)
