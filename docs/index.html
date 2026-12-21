@@ -444,7 +444,7 @@
     for (const st of list) {
       const url = st.url_resolved || st.url || "";
       let name = (st.name || "").trim().replace(/\s+/g, " "), freq = 0;
-      const fm = /\b(8[89]|9\d|10[0-7])[.,](\d)\b/.exec(name); // a real FM frequency in the name
+      const fm = /\b(8[89]|9\d|10[0-7])[.,\-](\d)\b/.exec(name); // a real FM frequency in the name
       if (fm) { freq = parseFloat(fm[1] + "." + fm[2]); name = name.replace(fm[0], "").replace(/\b(FM|MHz)\s*$/i, m => m).replace(/\s+/g, " ").replace(/[\s\-–|]+$/, "").trim() || name; }
       const key = name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
       if (!url.startsWith("https://") || /\.m3u8|\.pls|\.m3u(\?|$)/i.test(url) || /hls/i.test(st.codec || "")) continue;
