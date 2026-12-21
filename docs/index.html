@@ -443,16 +443,26 @@
     const seen = new Set(), picks = [];
     for (const st of list) {
       const url = st.url_resolved || st.url || "";
-      const name = (st.name || "").trim().replace(/\s+/g, " ");
+      let name = (st.name || "").trim().replace(/\s+/g, " "), freq = 0;
+      const fm = /\b(8[89]|9\d|10[0-7])[.,](\d)\b/.exec(name); // a real FM frequency in the name
+      if (fm) { freq = parseFloat(fm[1] + "." + fm[2]); name = name.replace(fm[0], "").replace(/\b(FM|MHz)\s*$/i, m => m).replace(/\s+/g, " ").replace(/[\s\-–|]+$/, "").trim() || name; }
       const key = name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
       if (!url.startsWith("https://") || /\.m3u8|\.pls|\.m3u(\?|$)/i.test(url) || /hls/i.test(st.codec || "")) continue;
       if (!name || name.length > 26 || seen.has(key)) continue;
-      seen.add(key); picks.push([0, name, cleanGenre(st.tags, st.state), url]);
+      seen.add(key); picks.push([freq, name, cleanGenre(st.tags, st.state), url]);
       if (picks.length === 12) break;
     }
     if (picks.length < 4) return; // not enough for a good demo: keep Global picks
-    const step = Math.floor((107.9 - 88.1) / (picks.length - 1) / 0.2) * 0.2;
-    picks.forEach((p, i) => p[0] = Math.round((88.1 + i * step) * 10) / 10);
+    // stations without a real frequency get free spots spread across the band
+    const step = (107.9 - 88.1) / (picks.length - 1);
+    const taken = f => picks.some(p => p[0] && Math.abs(p[0] - f) < 0.35);
+    picks.forEach((p, i) => {
+      if (p[0]) return;
+      let f = Math.round((88.1 + i * step) * 5) / 5 + 0.1, d = 0;
+      while (taken(f) && d < 40) { d++; f = Math.round((f + (d % 2 ? d : -d) * 0.2) * 10) / 10; f = Math.min(107.9, Math.max(87.7, f)); }
+      p[0] = Math.round(f * 10) / 10;
+    });
+    picks.sort((a, b) => a[0] - b[0]);
     if (playing) togglePlay();
     S = picks; index = 0;
     const name = countryName(cc);
