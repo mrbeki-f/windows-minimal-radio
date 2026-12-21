@@ -1,4 +1,4 @@
-# Draws the Radio logo (white rounded square, thin near-black outline, "R", red dot top-left)
+# Draws the Radio logo (white rounded square, geometric "R", red dot notched into the R's top-left corner)
 # at every icon size and packs them into src\radio.ico. Also writes docs\logo-256.png.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -23,7 +23,7 @@ function Draw-Logo([int]$n) {
     $path.CloseFigure()
     $g.FillPath([System.Drawing.Brushes]::White, $path)
     $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 0x14, 0x14, 0x14)), $stroke
-    $g.DrawPath($pen, $path)
+    if ($n -le 24) { $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(40, 0, 0, 0)), 1), $path) }  # faint edge only at tiny sizes, so it doesn't vanish on light taskbars
 
     # the R: a geometric sans letter drawn as one even-weight line (64-unit grid, scaled to n)
     $k = $n / 64.0
@@ -37,10 +37,10 @@ function Draw-Logo([int]$n) {
     $g.DrawPath($pen2, $rp)
     $g.DrawLine($pen2, (33 * $k), (32 * $k), (43.5 * $k), (48 * $k))
 
-    # the red dot, tucked into the top-left corner
-    $dot = $n * 0.15
-    $c = $inset + $size * 0.17
-    $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 0xFF, 0x4F, 0x1A))), ($c - $dot / 2), ($c - $dot / 2), $dot, $dot)
+    # the red dot sits on the R's top-left corner, with a white gap cut around it
+    $cx = 18.5 * $k; $cy = 12.5 * $k; $dr = 4.6 * $k; $gap = [Math]::Max(1.0, 1.9 * $k)
+    $g.FillEllipse([System.Drawing.Brushes]::White, ($cx - $dr - $gap), ($cy - $dr - $gap), (2 * ($dr + $gap)), (2 * ($dr + $gap)))
+    $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 0xFF, 0x4F, 0x1A))), ($cx - $dr), ($cy - $dr), (2 * $dr), (2 * $dr))
     $g.Dispose()
     return $bmp
 }
