@@ -182,7 +182,6 @@ namespace MinimalRadio
         TextBlock miniName, miniFreq;
         Ellipse miniDot;
         ShapePath miniPlay;
-        static readonly Geometry MiniGeo = Geometry.Parse("M 0.5,2 H 6.5 V 5 H 0.5 Z");
         readonly WinPlayer player = new WinPlayer();
         readonly DispatcherTimer tuneDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
         readonly string settingsPath = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MinimalRadio", "settings.txt");
@@ -303,10 +302,10 @@ namespace MinimalRadio
             // window controls are three little tuning knobs, each parked at a different setting
             var winBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, -5, 0) };
             ShapePath ignore;
-            winBtns.Children.Add(Knob(MiniGeo, -90, Ink, "Mini player (M)", ToggleMini, out ignore));
-            winBtns.Children.Add(Knob(MinGeo, -45, Ink, "Minimize", delegate { WindowState = WindowState.Minimized; }, out ignore));
+            // minimize doesn't hide the radio: it shrinks it into the island at the top of the screen
+            winBtns.Children.Add(Knob(MinGeo, -55, Ink, "Minimize to island (M)", ToggleMini, out ignore));
             winBtns.Children.Add(Knob(MaxGeo, 0, Ink, "Maximize", ToggleMaximize, out maxIcon));
-            winBtns.Children.Add(Knob(CloseGeo, 45, Accent, "Close", delegate { Close(); }, out ignore));
+            winBtns.Children.Add(Knob(CloseGeo, 55, Accent, "Close", delegate { Close(); }, out ignore));
             header.Children.Add(winBtns);
             root.Children.Add(header);
 
@@ -1297,7 +1296,7 @@ namespace MinimalRadio
                 case Key.F: ToggleFavorite(); break;
                 case Key.F11: if (!mini) ToggleMaximize(); break;
                 case Key.M: ToggleMini(); break;
-                case Key.Escape: if (locOpen) CloseLocCard(); else if (pickerOpen) ShowPicker(false); else if (mini) ToggleMini(); else if (maximized) ToggleMaximize(); else WindowState = WindowState.Minimized; break;
+                case Key.Escape: if (locOpen) CloseLocCard(); else if (pickerOpen) ShowPicker(false); else if (mini) ToggleMini(); else if (maximized) ToggleMaximize(); else ToggleMini(); break;
                 default: return;
             }
             e.Handled = true;

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windows Minimal Radio: free internet radio &amp; podcast app for Windows</title>
+<meta name="description" content="A free, open-source, super-minimal internet radio and podcast app for Windows 10 and 11. Tune live stations from 40+ countries or by genre with an FM-style dial, play top podcasts, and keep a tiny island player on top.">
+<meta name="keywords" content="windows radio app, internet radio for windows, online radio windows 11, minimal radio, podcast player windows, fm radio app, free radio app">
+<link rel="canonical" href="https://mrbeki-f.github.io/windows-minimal-radio/">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="logo-256.png">
+<meta name="theme-color" content="#F4F2EE">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Windows Minimal Radio">
+<meta property="og:description" content="Free, open-source internet radio and podcasts for Windows. A dial, a tiny island, and nothing else.">
+<meta property="og:url" content="https://mrbeki-f.github.io/windows-minimal-radio/">
+<meta property="og:image" content="https://mrbeki-f.github.io/windows-minimal-radio/screenshot.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Windows Minimal Radio","alternateName":"Radio","operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/mrbeki-f/windows-minimal-radio/releases/latest/download/Radio.exe","license":"https://opensource.org/licenses/MIT","image":"https://mrbeki-f.github.io/windows-minimal-radio/screenshot.png","description":"A free, open-source, super-minimal internet radio and podcast app for Windows."}
+</script>
+<style>
+  :root {
+    --bg: #F4F2EE; --stage: #E8E5DF; --ink: #141414; --muted: #9A968E; --accent: #FF4F1A;
+    --hair: rgba(154,150,142,.22); --ghost: #DDD9D2;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--stage); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .wrap { width: min(1120px, 100% - 48px); margin: 0 auto; }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* header */
+  header { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--stage) 82%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 68px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 19px; text-decoration: none; }
+  .brand img { width: 28px; height: 28px; }
+  nav { display: flex; align-items: center; gap: 26px; font-size: 14.5px; }
+  nav a { text-decoration: none; color: #55524C; }
+  nav a:hover { color: var(--ink); }
+  .pill { display: inline-flex; align-items: center; gap: 10px; background: var(--ink); color: var(--bg) !important; text-decoration: none; font-weight: 600; border-radius: 999px; padding: 13px 22px; font-size: 15px; transition: transform .15s ease, box-shadow .2s ease; box-shadow: 0 8px 22px -10px rgba(0,0,0,.45); }
+  .pill:hover { transform: translateY(-1px); box-shadow: 0 12px 26px -10px rgba(0,0,0,.5); }
+  .pill:active { transform: scale(.97); }
+  .pill.small { padding: 9px 16px; font-size: 13.5px; }
+  .ghost-btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 18px; border-radius: 999px; text-decoration: none; font-weight: 600; font-size: 15px; color: var(--ink); }
+  .ghost-btn:hover { background: rgba(0,0,0,.05); }
+
+  /* hero */
+  .hero { position: relative; overflow: hidden; padding: 56px 0 96px; }
+  .stagecol { position: relative; }
+  .ambient { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); pointer-events: none; user-select: none; z-index: 0;
+             font-family: var(--display); font-weight: 200; color: #E1DDD6; font-size: min(24vw, 330px); line-height: 1; letter-spacing: -.03em; white-space: nowrap; }
+  .stagecol .card, .stagecol .hint { position: relative; z-index: 1; }
+  .hero .wrap { position: relative; display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; }
+  h1 { font-family: var(--display); font-weight: 600; font-size: clamp(40px, 5.4vw, 66px); line-height: 1.02; letter-spacing: -.025em; margin: 18px 0 20px; }
+  h1 span { color: var(--muted); font-weight: 300; }
+  .lede { font-size: 18.5px; line-height: 1.55; color: #5E5A53; max-width: 30em; margin: 0 0 30px; }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .meta { margin-top: 22px; font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .meta b { color: #6E6A62; font-weight: 600; }
+
+  /* the radio card (mirrors the app) */
+  .stagecol { display: flex; flex-direction: column; align-items: center; }
+  .hero { overflow: hidden; }
+  .card { width: 344px; max-width: 100%; background: var(--bg); border-radius: 24px; padding: 22px 28px 26px; box-shadow: 0 30px 60px -24px rgba(40,30,20,.35), 0 2px 6px rgba(0,0,0,.05); user-select: none; outline: none; }
+  .card:focus-visible { box-shadow: 0 0 0 3px rgba(255,79,26,.35), 0 30px 60px -24px rgba(40,30,20,.35); }
+  .c-head { display: flex; align-items: center; justify-content: space-between; height: 30px; }
+  .c-head .w { font-size: 19px; font-weight: 600; }
+  .knobs { display: flex; gap: 8px; }
+  .knob { width: 16px; height: 16px; border: 1.2px solid var(--muted); border-radius: 50%; position: relative; transition: transform .38s cubic-bezier(.34,1.56,.64,1); }
+  .knob::after { content: ""; position: absolute; left: 50%; top: 2px; width: 1.4px; height: 5px; margin-left: -.7px; background: var(--ink); border-radius: 1px; }
+  .knob:nth-child(1) { transform: rotate(-90deg); } .knob:nth-child(2) { transform: rotate(-45deg); } .knob:nth-child(4) { transform: rotate(45deg); }
+  .card:hover .knob { transform: rotate(0deg) !important; }
+  .c-status { display: flex; align-items: center; justify-content: space-between; margin-top: 20px; }
+  .status { display: flex; align-items: center; gap: 9px; font-size: 10.5px; font-weight: 600; letter-spacing: .16em; color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .live .dot { background: var(--accent); animation: pulse 1.8s ease-in-out infinite; }
+  .live { color: var(--ink); }
+  .tuning .dot { background: var(--ink); animation: pulse .76s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  .chip { background: rgba(0,0,0,.06); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; font-weight: 500; }
+  .freqrow { display: flex; align-items: flex-start; margin-top: 30px; }
+  .freq { font-family: var(--display); font-weight: 300; font-size: 104px; line-height: .9; letter-spacing: -.03em; }
+  .band { margin: 6px 0 0 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .16em; color: var(--accent); }
+  .sname { font-size: 26px; font-weight: 600; margin-top: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; color: var(--muted); font-size: 13.5px; }
+  .dial { position: relative; height: 66px; margin: 26px -28px 0; cursor: grab; touch-action: none; }
+  .dial:active { cursor: grabbing; }
+  .dial canvas { width: 100%; height: 100%; display: block; }
+  .needle { position: absolute; left: 50%; top: 2px; width: 2px; height: 46px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
+  .transport { display: flex; align-items: center; justify-content: center; gap: 28px; margin-top: 14px; }
+  .tbtn { width: 48px; height: 48px; border-radius: 50%; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+  .tbtn:hover { background: rgba(0,0,0,.05); }
+  .play { width: 76px; height: 76px; background: var(--ink); color: var(--bg); transition: transform .12s; }
+  .play:hover { background: #000; }
+  .play:active { transform: scale(.94); }
+  .vol { height: 22px; margin-top: 16px; display: flex; align-items: center; cursor: pointer; }
+  .vol .track { position: relative; height: 2px; width: 100%; background: var(--hair); border-radius: 2px; }
+  .vol .fill { position: absolute; inset: 0 auto 0 0; background: var(--ink); border-radius: 2px; }
+  .hint { margin-top: 18px; font-size: 13px; color: var(--muted); text-align: center; }
+
+  /* sections */
+  section { padding: 96px 0; }
+  .light { background: var(--bg); }
+  h2 { font-family: var(--display); font-weight: 600; font-size: clamp(30px, 3.6vw, 44px); letter-spacing: -.02em; line-height: 1.08; margin: 14px 0 16px; }
+  .sub { font-size: 17.5px; line-height: 1.6; color: #625E57; max-width: 36em; margin: 0; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 48px; }
+  .feat { background: var(--stage); border-radius: 20px; padding: 24px 22px 26px; }
+  .light .feat { background: #ECE9E3; }
+  .feat svg { width: 26px; height: 26px; stroke: var(--ink); fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .feat h3 { font-size: 17px; margin: 18px 0 6px; font-weight: 600; }
+  .feat p { margin: 0; font-size: 14.5px; line-height: 1.5; color: #6A665F; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+  .island-demo { background: #E7E4DE; border-radius: 26px; padding: 0 0 70px; position: relative; overflow: hidden; aspect-ratio: 16 / 10; }
+  .island-demo .screenbar { height: 0; }
+  .island-demo img { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); width: min(78%, 420px); border-radius: 40px; filter: drop-shadow(0 14px 22px rgba(0,0,0,.18)); }
+  .island-demo .win { position: absolute; left: 9%; right: 9%; top: 34%; bottom: -10%; background: #F4F2EE; border-radius: 14px; box-shadow: 0 10px 30px -14px rgba(0,0,0,.2); }
+  .shots { display: flex; gap: 22px; justify-content: center; align-items: flex-end; }
+  .shots img { width: 300px; max-width: 46%; border-radius: 24px; box-shadow: 0 30px 60px -28px rgba(40,30,20,.4); }
+  ul.lists { list-style: none; padding: 0; margin: 26px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  ul.lists li { background: #ECE9E3; border-radius: 999px; padding: 8px 14px; font-size: 14px; }
+  .install { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 44px; }
+  .box { background: var(--bg); border-radius: 22px; padding: 28px; }
+  .box h3 { margin: 10px 0 8px; font-size: 20px; }
+  .box p { margin: 0 0 20px; color: #6A665F; line-height: 1.55; font-size: 15px; }
+  .code { display: flex; align-items: center; gap: 10px; background: var(--ink); color: #EDEAE4; border-radius: 14px; padding: 14px 14px 14px 18px; font: 13.5px/1.4 "Cascadia Mono", Consolas, ui-monospace, monospace; }
+  .code code { flex: 1; overflow-x: auto; white-space: nowrap; }
+  .copy { border: 0; background: rgba(255,255,255,.12); color: #EDEAE4; border-radius: 9px; padding: 7px 11px; font: 600 12.5px var(--font); cursor: pointer; }
+  .copy:hover { background: rgba(255,255,255,.2); }
+  .note { font-size: 13.5px; color: var(--muted); margin-top: 18px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 30px; }
+  td { padding: 13px 0; border-bottom: 1px solid var(--hair); font-size: 15px; }
+  td:first-child { width: 42%; }
+  kbd { font: 600 12.5px var(--font); background: #ECE9E3; border-radius: 7px; padding: 4px 9px; margin-right: 4px; }
+  footer { padding: 46px 0 60px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; }
+  footer a { color: #6A665F; }
+
+  @media (max-width: 900px) {
+    .hero .wrap, .split, .install { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: repeat(2, 1fr); }
+    nav a.hide-s { display: none; }
+    .hero { padding-top: 28px; }
+  }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } .freq { font-size: 88px; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="logo.svg" alt="">Radio</a>
+    <nav>
+      <a class="hide-s" href="#features">Features</a>
+      <a class="hide-s" href="#install">Install</a>
+      <a class="hide-s" href="https://github.com/mrbeki-f/windows-minimal-radio">GitHub</a>
+      <a class="pill small" href="https://github.com/mrbeki-f/windows-minimal-radio/releases/latest/download/Radio.exe">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <div class="label">Windows Minimal Radio</div>
+      <h1>A radio for Windows.<br><span>Nothing else.</span></h1>
+      <p class="lede">Free, open-source internet radio and podcasts for Windows 10 and 11. Turn the dial, pick a country or a genre, and keep a tiny island player at the top of your screen.</p>
+      <div class="cta">
+        <a class="pill" href="https://github.com/mrbeki-f/windows-minimal-radio/releases/latest/download/Radio.exe">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v9m0 0L4.5 6.5M8 10l3.5-3.5M2 14h12" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download for Windows
+        </a>
+        <a class="ghost-btn" href="https://github.com/mrbeki-f/windows-minimal-radio">View source</a>
+      </div>
+      <div class="meta"><span><b>Free</b> &amp; open source (MIT)</span><span>One file, under 1 MB</span><span>No account</span></div>
+    </div>
+
+    <div class="stagecol">
+      <div class="ambient num" id="ambient" aria-hidden="true">96.9</div>
+      <div class="card" id="card" tabindex="0" aria-label="Radio demo. Use left and right arrows to tune, space to play.">
+        <div class="c-head"><div class="w">Radio</div><div class="knobs" aria-hidden="true"><i class="knob"></i><i class="knob"></i><i class="knob"></i><i class="knob"></i></div></div>
+        <div class="c-status">
+          <div class="status" id="status"><i class="dot"></i><span id="statusText">OFF</span></div>
+          <div class="chip">Global picks</div>
+        </div>
+        <div class="freqrow"><div class="freq num" id="freq">96.9</div><div class="band">WEB</div></div>
+        <div class="sname" id="sname">Lush</div>
+        <div class="srow"><span id="sgenre">Vocal · chill</span><span class="num" id="scount">06 / 12</span></div>
+        <div class="dial" id="dial"><canvas id="dialc"></canvas><div class="needle"></div></div>
+        <div class="transport">
+          <button class="tbtn" id="prev" aria-label="Previous station"><svg width="12" height="18" viewBox="0 0 12 18"><path d="M9 2 2 9l7 7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="tbtn play" id="play" aria-label="Play"><svg id="playIcon" width="22" height="24" viewBox="0 0 22 24"><path d="M5 2 20 12 5 22Z" fill="currentColor"/></svg></button>
+          <button class="tbtn" id="next" aria-label="Next station"><svg width="12" height="18" viewBox="0 0 12 18"><path d="m3 2 7 7-7 7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <div class="vol" id="vol" aria-label="Volume"><div class="track"><div class="fill" id="volFill" style="width:70%"></div></div></div>
+      </div>
+      <div class="hint">Try it: drag the dial and press play. These are real stations.</div>
+    </div>
+  </div>
+</div>
+
+<section class="light" id="features">
+  <div class="wrap">
+    <div class="label">Features</div>
+    <h2>Everything a radio needs.<br>Nothing it doesn't.</h2>
+    <p class="sub">One small window, one dial and one play button. The rest stays out of sight until you want it.</p>
+    <div class="grid">
+      <div class="feat"><svg viewBox="0 0 26 26"><path d="M2 20h22M5 20v-4M9 20v-7M13 20v-10M17 20v-7M21 20v-4"/><path d="M13 3v6" stroke="#FF4F1A"/></svg><h3>A real dial</h3><p>Drag it, scroll it or use the arrow keys. The frequency glides as you tune.</p></div>
+      <div class="feat"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="10"/><path d="M3 13h20M13 3c3 3 4.5 6.5 4.5 10S16 20 13 23c-3-3-4.5-6.5-4.5-10S10 6 13 3Z"/></svg><h3>40+ countries</h3><p>Pick a country and its most popular stations load live, from the free radio-browser directory.</p></div>
+      <div class="feat"><svg viewBox="0 0 26 26"><path d="M9 19V6l12-3v13"/><circle cx="6.5" cy="19" r="2.5"/><circle cx="18.5" cy="16" r="2.5"/></svg><h3>Genres</h3><p>Jazz, News, Sports, Pop, Rock, Hip-hop, Classical, Electronic, Lo-fi, Talk, Reggae and Oldies.</p></div>
+      <div class="feat"><svg viewBox="0 0 26 26"><rect x="9" y="3" width="8" height="13" rx="4"/><path d="M5.5 12.5a7.5 7.5 0 0 0 15 0M13 20v3"/></svg><h3>Podcasts</h3><p>Top shows by category. Each one plays its newest episode, and pausing keeps your place.</p></div>
+      <div class="feat"><svg viewBox="0 0 26 26"><rect x="3" y="4" width="20" height="8" rx="4" fill="#141414" stroke="#141414"/><path d="M4 17h18M4 21h12"/></svg><h3>The island</h3><p>A slim pill at the top of your screen that grows on hover to show the controls.</p></div>
+      <div class="feat"><svg viewBox="0 0 26 26"><path d="M13 22s-9-6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6-9 12-9 12Z"/></svg><h3>Favorites</h3><p>Heart any station or show. Your favorites from every country sit together.</p></div>
+      <div class="feat"><svg viewBox="0 0 26 26"><path d="M13 3a7 7 0 0 0-7 7c0 5.5 7 13 7 13s7-7.5 7-13a7 7 0 0 0-7-7Z"/><circle cx="13" cy="10" r="2.5"/></svg><h3>Near me</h3><p>If you allow it, the app finds your country once and tunes in to local stations.</p></div>
+      <div class="feat"><svg viewBox="0 0 26 26"><rect x="3" y="5" width="20" height="16" rx="3"/><path d="M9 21v2h8v-2M14 9v8M11 12l3-3 3 3"/></svg><h3>Media keys</h3><p>Play/pause and next/previous keys and the Windows media flyout work with normal streams.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="island">
+  <div class="wrap split">
+    <div>
+      <div class="label">Island mini player</div>
+      <h2>Stays on top.<br>Stays small.</h2>
+      <p class="sub">Press minimize (or <kbd>M</kbd>) and the radio becomes a slim black pill at the top centre of your screen. It shows the station and a little equalizer, and grows on hover to show play/pause and next/previous. Double-click it to bring the full radio back.</p>
+    </div>
+    <div class="island-demo" aria-hidden="true">
+      <div class="screenbar"></div>
+      <div class="win"></div>
+      <img src="mini.png" alt="">
+    </div>
+  </div>
+</section>
+
+<section class="light" id="lists">
+  <div class="wrap split">
+    <div class="shots"><img src="screenshot.png" alt="Windows Minimal Radio playing Lush from Global picks" loading="lazy"></div>
+    <div>
+      <div class="label">What's on</div>
+      <h2>Countries, genres<br>and podcasts.</h2>
+      <p class="sub">Open the picker with <kbd>C</kbd> to switch between your favorites, stations near you, hand-picked lists, genres, podcast charts and every country.</p>
+      <ul class="lists">
+        <li>Favorites</li><li>Near me</li><li>Global picks</li><li>Ethiopia</li><li>Jazz</li><li>News</li><li>Sports</li><li>Lo-fi &amp; chill</li><li>Top podcasts</li><li>Comedy podcasts</li><li>Tech podcasts</li><li>Kenya</li><li>Japan</li><li>Brazil</li><li>+ 35 more</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="label">Install</div>
+    <h2>Two ways to get it.</h2>
+    <div class="install">
+      <div class="box">
+        <div class="label">Simplest</div>
+        <h3>Download and run</h3>
+        <p>One standalone <b>Radio.exe</b>. There's nothing to install, so you can put it anywhere and double-click it.</p>
+        <a class="pill" href="https://github.com/mrbeki-f/windows-minimal-radio/releases/latest/download/Radio.exe">Download Radio.exe</a>
+      </div>
+      <div class="box">
+        <div class="label">With shortcuts</div>
+        <h3>Install from PowerShell</h3>
+        <p>Adds Radio to your Start menu and desktop, with no admin rights needed. Run it again later to update.</p>
+        <div class="code"><code id="cmd">irm https://raw.githubusercontent.com/mrbeki-f/windows-minimal-radio/main/install.ps1 | iex</code><button class="copy" id="copy">Copy</button></div>
+      </div>
+    </div>
+    <p class="note">Windows 10 or 11, 64-bit. The app isn't code-signed, so SmartScreen may warn the first time: choose <b>More info → Run anyway</b>.</p>
+
+    <table aria-label="Keyboard shortcuts">
+      <tr><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+      <tr><td><kbd>←</kbd><kbd>→</kbd></td><td>Previous / next station</td></tr>
+      <tr><td><kbd>↑</kbd><kbd>↓</kbd></td><td>Volume</td></tr>
+      <tr><td><kbd>C</kbd></td><td>Station picker</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Favorite</td></tr>
+      <tr><td><kbd>M</kbd> / <kbd>Esc</kbd></td><td>Minimize to the island, and back</td></tr>
+      <tr><td><kbd>F11</kbd></td><td>Full screen</td></tr>
+    </table>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Windows Minimal Radio · open source under the MIT License</span>
+    <span><a href="https://github.com/mrbeki-f/windows-minimal-radio">GitHub</a> · <a href="https://github.com/mrbeki-f/windows-minimal-radio/releases">Releases</a> · <a href="https://github.com/mrbeki-f/windows-minimal-radio/issues">Suggest a station</a></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const S = [
+    [88.3, "Groove Salad", "Ambient · downtempo", "https://ice1.somafm.com/groovesalad-128-mp3"],
+    [90.1, "KEXP", "Seattle · indie", "https://kexp.streamguys1.com/kexp160.aac"],
+    [91.7, "Drone Zone", "Ambient · space", "https://ice2.somafm.com/dronezone-128-mp3"],
+    [93.5, "Radio Paradise", "Eclectic · rock", "https://stream.radioparadise.com/mp3-128"],
+    [95.1, "FIP", "Paris · jazz · world", "https://icecast.radiofrance.fr/fip-midfi.mp3"],
+    [96.9, "Lush", "Vocal · chill", "https://ice2.somafm.com/lush-128-mp3"],
+    [98.5, "FIP Jazz", "Paris · jazz", "https://icecast.radiofrance.fr/fipjazz-midfi.mp3"],
+    [100.3, "Secret Agent", "Lounge · spy", "https://ice1.somafm.com/secretagent-128-mp3"],
+    [101.9, "Paradise Mellow", "Mellow · acoustic", "https://stream.radioparadise.com/mellow-128"],
+    [103.7, "Indie Pop Rocks", "Indie pop", "https://ice2.somafm.com/indiepop-128-mp3"],
+    [105.1, "Fluid", "Instrumental hip-hop", "https://ice4.somafm.com/fluid-128-mp3"],
+    [106.7, "Left Coast 70s", "Classic rock", "https://ice6.somafm.com/seventies-128-mp3"]
+  ];
+  const $ = id => document.getElementById(id);
+  const freqEl = $("freq"), ambient = $("ambient"), nameEl = $("sname"), genreEl = $("sgenre"), countEl = $("scount");
+  const status = $("status"), statusText = $("statusText"), canvas = $("dialc"), dial = $("dial");
+  const PX = 64; // pixels per MHz
+  let index = 5, target = S[index][0], shown = target, playing = false, dragging = false, dragX = 0, dragFreq = 0, volume = .7;
+  const audio = new Audio(); audio.preload = "none"; audio.volume = volume;
+  let switchTimer = null;
+
+  function setStatus(t) {
+    statusText.textContent = t;
+    status.className = "status" + (t === "LIVE" ? " live" : t === "TUNING" ? " tuning" : "");
+  }
+  function showStation() {
+    const s = S[index];
+    nameEl.textContent = s[1]; genreEl.textContent = s[2];
+    countEl.textContent = String(index + 1).padStart(2, "0") + " / " + String(S.length).padStart(2, "0");
+    for (const el of [nameEl, genreEl]) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 }); }
+  }
+  function draw() {
+    const w = dial.clientWidth, h = dial.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    const g = canvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const lo = shown - w / 2 / PX, hi = shown + w / 2 / PX;
+    for (let t = Math.ceil(lo * 5) / 5; t <= hi; t += 0.2) {
+      const tt = Math.round(t * 10) / 10, x = w / 2 + (tt - shown) * PX;
+      const major = Math.abs(tt - Math.round(tt)) < 1e-6 && Math.round(tt) % 2 === 0, mid = Math.abs(tt - Math.round(tt)) < 1e-6;
+      const fade = Math.max(0, 1 - Math.abs(x - w / 2) / (w / 2)) * .85 + .15;
+      g.globalAlpha = fade;
+      g.fillStyle = major ? "#141414" : "#9A968E";
+      const th = major ? 26 : mid ? 16 : 9;
+      g.fillRect(Math.round(x), 4, 1, th);
+      if (major) { g.font = "11px Segoe UI, system-ui, sans-serif"; g.fillStyle = "#9A968E"; g.textAlign = "center"; g.fillText(Math.round(tt), x, 46); }
+    }
+    for (let i = 0; i < S.length; i++) {
+      const x = w / 2 + (S[i][0] - shown) * PX;
+      if (x < -5 || x > w + 5) continue;
+      g.globalAlpha = Math.max(0, 1 - Math.abs(x - w / 2) / (w / 2)) * .8 + .2;
+      g.fillStyle = "#141414"; g.beginPath(); g.arc(x, 58, 2.2, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  function render() {
+    const txt = shown.toFixed(1);
+    if (freqEl.textContent !== txt) { freqEl.textContent = txt; ambient.textContent = txt; }
+    draw();
+  }
+  function tick() {
+    if (!dragging) {
+      const d = target - shown;
+      shown = Math.abs(d) < 0.002 ? target : shown + d * 0.16;
+    }
+    render();
+    requestAnimationFrame(tick);
+  }
+  function go(i) {
+    index = (i + S.length) % S.length; target = S[index][0]; showStation();
+    if (playing) { setStatus("TUNING"); clearTimeout(switchTimer); switchTimer = setTimeout(startStream, 350); }
+  }
+  function startStream() {
+    setStatus("TUNING");
+    audio.src = S[index][3]; audio.volume = volume;
+    audio.play().catch(() => { if (playing) setStatus("NO SIGNAL"); });
+  }
+  function togglePlay() {
+    playing = !playing;
+    $("playIcon").innerHTML = playing ? '<path d="M4 2h5v20H4zM13 2h5v20h-5z" fill="currentColor"/>' : '<path d="M5 2 20 12 5 22Z" fill="currentColor"/>';
+    $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
+    if (playing) startStream(); else { audio.pause(); audio.removeAttribute("src"); audio.load(); setStatus("OFF"); }
+  }
+  audio.addEventListener("playing", () => { if (playing) setStatus("LIVE"); });
+  audio.addEventListener("waiting", () => { if (playing) setStatus("TUNING"); });
+  audio.addEventListener("error", () => { if (playing && audio.getAttribute("src")) setStatus("NO SIGNAL"); });
+
+  $("play").onclick = togglePlay;
+  $("prev").onclick = () => go(index - 1);
+  $("next").onclick = () => go(index + 1);
+  dial.addEventListener("pointerdown", e => { dragging = true; dragX = e.clientX; dragFreq = shown; dial.setPointerCapture(e.pointerId); });
+  dial.addEventListener("pointermove", e => { if (!dragging) return; shown = Math.max(87.5, Math.min(108, dragFreq - (e.clientX - dragX) / PX)); });
+  dial.addEventListener("pointerup", () => {
+    if (!dragging) return; dragging = false;
+    let best = 0; for (let i = 1; i < S.length; i++) if (Math.abs(S[i][0] - shown) < Math.abs(S[best][0] - shown)) best = i;
+    if (best !== index) go(best); else target = S[index][0];
+  });
+  dial.addEventListener("wheel", e => { e.preventDefault(); go(index + (e.deltaY > 0 || e.deltaX > 0 ? 1 : -1)); }, { passive: false });
+  const vol = $("vol");
+  const setVol = e => { const r = vol.getBoundingClientRect(); volume = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); audio.volume = volume; $("volFill").style.width = (volume * 100) + "%"; };
+  vol.addEventListener("pointerdown", e => { setVol(e); vol.setPointerCapture(e.pointerId); vol.onpointermove = setVol; });
+  vol.addEventListener("pointerup", () => { vol.onpointermove = null; });
+  $("card").addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft") { go(index - 1); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { go(index + 1); e.preventDefault(); }
+    else if (e.key === " " || e.key === "Enter") { togglePlay(); e.preventDefault(); }
+  });
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; } catch { $("copy").textContent = "Select it"; }
+    setTimeout(() => $("copy").textContent = "Copy", 1600);
+  };
+  window.addEventListener("resize", draw);
+  showStation(); requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

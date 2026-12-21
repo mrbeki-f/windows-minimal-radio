@@ -1,4 +1,8 @@
+<img src="docs/logo-256.png" width="72" alt="Radio logo">
+
 # Windows Minimal Radio
+
+**Website: [mrbeki-f.github.io/windows-minimal-radio](https://mrbeki-f.github.io/windows-minimal-radio/)**
 
 A free, open-source, super-minimal **internet radio and podcast app for Windows 10 and 11**. Tune live radio stations from 40+ countries or by genre with a classic FM-style dial, play the latest episodes of top podcasts, save your favorites, and keep a tiny island player at the top of your screen while you work.
 
@@ -16,9 +20,9 @@ A free, open-source, super-minimal **internet radio and podcast app for Windows 
 - **Media keys and the Windows media flyout** work for normal streams.
 - **Tune in near you.** With your permission, the app uses Windows location once to find your country and tune in to local stations. It's optional, asked once, and available any time as *Near me* in the picker.
 - **Favorites.** Tap the ♥ next to any station (or press F) to save it. Your favorites from any country sit together at the top of the picker.
-- **Island mini player.** A slim black pill docked at the top centre of your screen, always on top. It shows the station and a little equalizer, and grows on hover to show play/pause and next/previous. Press M or its knob to switch; drag it elsewhere if you like.
+- **Island mini player.** A slim black pill docked at the top centre of your screen, always on top. It shows the station and a little equalizer, and grows on hover to show play/pause and next/previous. Minimizing the app (the knob, Esc or M) turns it into the island; double-click it to bring the full radio back. Drag it elsewhere if you like.
 - **Full-screen mode** keeps the card floating, with the frequency drawn huge and faint behind it.
-- **Knob-style window controls** for mini player, minimize, maximize and close.
+- **Knob-style window controls** for minimize (to the island), maximize and close.
 - **Remembers** your country, station and volume.
 
 ## Download
@@ -44,9 +48,9 @@ Requires Windows 10 or 11, 64-bit. The WebView2 runtime it uses is built into Wi
 | ↑ ↓ | Volume |
 | C | Country picker |
 | F | Favorite / unfavorite station |
-| M | Mini player / full radio |
+| M | Minimize to the island / back to the full radio |
 | F11 | Maximize / restore |
-| Esc | Close picker, leave mini player, restore, or minimize |
+| Esc | Close picker, restore from full screen, or minimize to the island (and back) |
 
 Start options: `--play` begins playing immediately, `--mini` opens as the island mini player, `--max` opens full-screen, `--picker` opens the station picker.
 
