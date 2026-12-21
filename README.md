@@ -23,6 +23,12 @@ A free, open-source, super-minimal **internet radio app for Windows 10 and 11**.
 
 **[⬇ Download Radio.exe](https://github.com/mrbeki-f/windows-minimal-radio/releases/latest/download/Radio.exe)**: a single file, nothing to install. Just run it.
 
+Or install it with Start menu and desktop shortcuts, no admin needed. Run this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/mrbeki-f/windows-minimal-radio/main/install.ps1 | iex
+```
+
 Windows may show a SmartScreen warning because the app isn't code-signed. Choose **More info → Run anyway**.
 
 Requires Windows 10 or 11, 64-bit. The WebView2 runtime it uses is built into Windows 11.
