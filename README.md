@@ -53,3 +53,16 @@ Streams belong to their broadcasters, and the app only plays their public feeds.
 
 - **Fana FM** has no open feed, so the app plays Fana's own official web player hidden inside the app.
 - **OBN Radio**'s public feed is currently offline, so it shows *NO SIGNAL* until the station is back on air.
+
+## Contributing
+
+Contributions are welcome! Open an issue for bugs, ideas or a station that should be added (please include a working stream link), or send a pull request.
+
+- All the app code is in `src/Radio.cs`. Ethiopian stations are in the `Ethiopia` list near the top.
+- Build with `.\build.ps1` and test your change before opening a pull request.
+
+## License
+
+Radio is open source under the [MIT License](LICENSE).
+
+The release download also includes Microsoft's WebView2 files (`Microsoft.Web.WebView2.Core.dll` and `WebView2Loader.dll`). They are Microsoft's, under Microsoft's own WebView2 SDK license, and are not covered by the MIT License. Station names and streams belong to their broadcasters.
