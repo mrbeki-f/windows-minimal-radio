@@ -7,6 +7,7 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using Microsoft.Web.WebView2.Core;
 using Windows.Devices.Geolocation;
 using System.Web.Script.Serialization;
@@ -31,6 +32,10 @@ namespace MinimalRadio
     {
         public double Freq; public string Name; public string Genre; public string Url; public bool Web;
         public string Official;   // broadcaster's own web player, played hidden inside the app
+        public string Feed;       // podcasts: the show's public RSS feed; Url is filled with its latest episode when played
+        public string Episode;    // podcasts: latest episode title
+        public bool Podcast { get { return Feed != null; } }
+        public string Key { get { return Feed ?? Url; } }
         public Station(double f, string n, string g, string u, bool web) { Freq = f; Name = n; Genre = g; Url = u; Web = web; }
     }
 
@@ -136,6 +141,16 @@ namespace MinimalRadio
 
         Station[] stations = Ethiopia;
         string countryCode = "ET";
+        // live stations by genre, from radio-browser tags
+        static readonly Country[] GenreLists = {
+            new Country("TAG:jazz", "Jazz"), new Country("TAG:news", "News"), new Country("TAG:sports", "Sports"), new Country("TAG:pop", "Pop"),
+            new Country("TAG:rock", "Rock"), new Country("TAG:hiphop", "Hip-hop"), new Country("TAG:classical", "Classical"), new Country("TAG:electronic", "Electronic"),
+            new Country("TAG:lofi", "Lo-fi & chill"), new Country("TAG:talk", "Talk"), new Country("TAG:reggae", "Reggae"), new Country("TAG:oldies", "Oldies") };
+        static readonly Country[] PodcastLists = {
+            new Country("POD:TOP", "Top podcasts"), new Country("POD:1489", "News podcasts"), new Country("POD:1303", "Comedy podcasts"),
+            new Country("POD:1324", "Society & culture"), new Country("POD:1318", "Tech podcasts"), new Country("POD:1321", "Business podcasts"),
+            new Country("POD:1488", "True crime"), new Country("POD:1545", "Sports podcasts"), new Country("POD:1304", "Education podcasts") };
+        Station pausedPodcast;   // a podcast paused mid-episode resumes where it stopped
         // ---- location (only ever used after the user says yes) ----
         bool locAsked;          // the "tune in near you?" card has been shown once
         string nearCode;        // country found from the last location lookup
@@ -219,13 +234,13 @@ namespace MinimalRadio
 
             player.MediaFailed += (s, e) => Ui(() => {
                 if (!playing || stations.Length == 0) return;
-                if (urlAttempt + 1 < stations[index].Url.Split('|').Length) { urlAttempt++; StartStream(); }   // try the station's backup feed
+                if (stations[index].Url != null && urlAttempt + 1 < stations[index].Url.Split('|').Length) { urlAttempt++; StartStream(); }   // try the station's backup feed
                 else SetStatus("NO SIGNAL", false);
             });
             player.PlaybackSession.PlaybackStateChanged += (s, e) => Ui(() => {
                 if (!playing) return;
                 var st = player.PlaybackSession.PlaybackState;
-                if (st == MediaPlaybackState.Playing) SetStatus("LIVE", true);
+                if (st == MediaPlaybackState.Playing) SetStatus(stations.Length > 0 && stations[index].Podcast ? "PLAYING" : "LIVE", true);
                 else if (st == MediaPlaybackState.Opening || st == MediaPlaybackState.Buffering) SetStatus("TUNING", false);
             });
             player.CommandManager.PlayReceived += (s, e) => { e.Handled = true; Ui(() => { if (!playing) TogglePlay(); }); };
@@ -246,6 +261,7 @@ namespace MinimalRadio
                 var args = Environment.GetCommandLineArgs();
                 if (Array.IndexOf(args, "--mini") > 0) ToggleMini();
                 if (mini && Array.IndexOf(args, "--island-open") > 0) SetIsland(true);
+                if (!mini && Array.IndexOf(args, "--picker") > 0) ShowPicker(true);
                 else if (Array.IndexOf(args, "--max") > 0) ToggleMaximize();
                 if (!locAsked && !mini) { locAsked = true; SaveSettings(); ShowLocCard(true); }   // asked once; "Near me" in the picker any time later
             };
@@ -471,6 +487,14 @@ namespace MinimalRadio
             pickerList.Children.Add(h1);
             pickerList.Children.Add(CountryRow(Pinned[1], Ethiopia.Length + " stations · Addis Ababa & online"));
             pickerList.Children.Add(CountryRow(Pinned[2], "Hand-picked from around the world"));
+            var hg = Label("GENRES", Muted); hg.Margin = new Thickness(0, 22, 0, 6);
+            pickerList.Children.Add(hg);
+            pickerList.Children.Add(CountryRow(GenreLists[0], "Live stations by style, from all over the world"));
+            for (int i = 1; i < GenreLists.Length; i++) pickerList.Children.Add(CountryRow(GenreLists[i], null));
+            var hp = Label("PODCASTS", Muted); hp.Margin = new Thickness(0, 22, 0, 6);
+            pickerList.Children.Add(hp);
+            pickerList.Children.Add(CountryRow(PodcastLists[0], "The most popular shows right now · latest episodes"));
+            for (int i = 1; i < PodcastLists.Length; i++) pickerList.Children.Add(CountryRow(PodcastLists[i], null));
             var h2 = Label("ALL COUNTRIES", Muted); h2.Margin = new Thickness(0, 22, 0, 6);
             pickerList.Children.Add(h2);
             foreach (var c in AllCountries) pickerList.Children.Add(CountryRow(c, null));
@@ -743,7 +767,8 @@ namespace MinimalRadio
         void SyncMini()
         {
             if (miniName.Text != nameText.Text) { miniName.Text = nameText.Text; islandName.Text = nameText.Text; }
-            string f = bandText.Text.Replace("\u200A", "").Trim() == "WEB" ? "Web radio" : freqText.Text + " FM";
+            string band = bandText.Text.Replace("\u200A", "").Trim();
+            string f = band == "POD" ? "Podcast" : band == "WEB" ? "Web radio" : freqText.Text + " FM";
             f += " · " + chipText.Text.Replace("\u200A", "");
             if (miniFreq.Text != f) miniFreq.Text = f;
             if (miniPlay.Data != playIcon.Data) { miniPlay.Data = playIcon.Data; miniPlay.Margin = new Thickness(playIcon.Data == PlayGeo ? 2 : 0, 0, 0, 0); }
@@ -841,17 +866,19 @@ namespace MinimalRadio
                 SetStations(code == "ET" ? Ethiopia : Global, startIndex < 0 ? (code == "ET" ? DefaultEthiopiaIndex() : 0) : startIndex, autoplay);
                 return;
             }
+            bool pods = code.StartsWith("POD:");
+            string region = pods ? PodcastRegion() : null;
             SetStations(new Station[0], 0, false);
-            nameText.Text = "Finding stations…"; genreText.Text = CountryName(code); countText.Text = "";
+            nameText.Text = pods ? "Finding shows…" : "Finding stations…"; genreText.Text = CountryName(code); countText.Text = "";
             ThreadPool.QueueUserWorkItem(delegate {
                 List<Station> list = null;
-                try { list = FetchStations(code); } catch { }
+                try { list = pods ? FetchPodcasts(code.Substring(4), region) : FetchStations(code); } catch { }
                 Ui(() => {
                     if (req != loadRequest) return;
                     if (list == null || list.Count == 0)
                     {
-                        nameText.Text = "No stations found";
-                        genreText.Text = list == null ? "Check your connection" : "Try another country";
+                        nameText.Text = pods ? "No shows found" : "No stations found";
+                        genreText.Text = list == null ? "Check your connection" : pods ? "Try another podcast list" : "Try another country";
                         return;
                     }
                     SetStations(list.ToArray(), startIndex < 0 ? 0 : startIndex, autoplay);
@@ -868,6 +895,7 @@ namespace MinimalRadio
             if (list.Length == 0) { if (playing) TogglePlay(); return; }
             targetFreq = stations[index].Freq;
             if (visualFreq == 0) visualFreq = targetFreq;
+            UpdateDial();   // draw the number and dial right away, even before any tuning motion
             ShowStation(true);
             SaveSettings();
             urlAttempt = 0; webFailed = false;
@@ -879,6 +907,8 @@ namespace MinimalRadio
         {
             foreach (var c in Pinned) if (c.Code == code) return c.Name;
             foreach (var c in AllCountries) if (c.Code == code) return c.Name;
+            foreach (var c in PodcastLists) if (c.Code == code) return c.Name;
+            foreach (var c in GenreLists) if (c.Code == code) return c.Name;
             try { return new RegionInfo(code).EnglishName; } catch { }
             return code;
         }
@@ -890,7 +920,7 @@ namespace MinimalRadio
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create("https://" + host + ".api.radio-browser.info/json/stations/search?countrycode=" + code + "&hidebroken=true&order=clickcount&reverse=true&limit=80");
+                    var req = (HttpWebRequest)WebRequest.Create("https://" + host + ".api.radio-browser.info/json/stations/search?" + (code.StartsWith("TAG:") ? "tag=" + Uri.EscapeDataString(code.Substring(4)) : "countrycode=" + code) + "&hidebroken=true&order=clickcount&reverse=true&limit=80");
                     req.UserAgent = "MinimalRadio/1.0";
                     req.Timeout = 9000;
                     using (var resp = req.GetResponse())
@@ -918,7 +948,8 @@ namespace MinimalRadio
                 if (name.Length > 28) name = name.Substring(0, 27).TrimEnd() + "…";
                 var tags = Get(d, "tags").Split(',').Select(t => t.Trim()).Where(t => t.Length > 1 && t.Length < 18).Take(2).ToArray();
                 string place = Get(d, "state");
-                string genre = (place.Length > 0 && place.Length < 20 ? place : CountryName(code));
+                string genre = code.StartsWith("TAG:") ? Get(d, "country") : (place.Length > 0 && place.Length < 20 ? place : CountryName(code));
+                if (genre.Length > 22) genre = Get(d, "countrycode");
                 if (tags.Length > 0) genre += " · " + string.Join(" · ", tags);
                 result.Add(new Station(0, name, genre, url, true));
                 if (result.Count >= 24) break;
@@ -928,6 +959,112 @@ namespace MinimalRadio
                 result[i].Freq = result.Count == 1 ? 98.0 : Math.Round(88.1 + i * (19.6 / (result.Count - 1)), 1);
             return result;
         }
+
+        // ================= podcasts =================
+        // Shows come from Apple's free public podcast charts; episodes come straight from each show's public RSS feed.
+        string PodcastRegion()
+        {
+            string cc = nearCode;
+            if (cc == null) { try { cc = RegionInfo.CurrentRegion.TwoLetterISORegionName; } catch { } }
+            return string.IsNullOrEmpty(cc) || cc.Length != 2 ? "us" : cc.ToLowerInvariant();
+        }
+
+        static string Fetch(string url)
+        {
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "WindowsMinimalRadio/1.4 (+https://github.com/mrbeki-f/windows-minimal-radio)";
+            req.Timeout = 12000;
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            using (var resp = req.GetResponse())
+            using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) return r.ReadToEnd();
+        }
+
+        static List<Station> FetchPodcasts(string genre, string region)
+        {
+            // your country's chart first; small charts are topped up with the US chart
+            List<Station> list = null;
+            foreach (var cc in region == "us" ? new[] { "us" } : new[] { region, "us" })
+            {
+                List<Station> part = null;
+                try { part = FetchPodcastChart(genre, cc); } catch { }
+                if (part == null) continue;
+                if (list == null) list = new List<Station>();
+                foreach (var st in part)
+                    if (list.Count < 24 && !list.Any(x => x.Feed == st.Feed || x.Name == st.Name)) list.Add(st);
+                if (list.Count >= 24) break;
+            }
+            if (list != null)
+                for (int i = 0; i < list.Count; i++)
+                    list[i].Freq = list.Count == 1 ? 98.0 : Math.Round(88.1 + i * (19.6 / (list.Count - 1)), 1);
+            return list;
+        }
+
+        static List<Station> FetchPodcastChart(string genre, string cc)
+        {
+            var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            string chart = Fetch("https://itunes.apple.com/" + cc + "/rss/toppodcasts/limit=30" + (genre == "TOP" ? "" : "/genre=" + genre) + "/json");
+            var feed = ((Dictionary<string, object>)js.DeserializeObject(chart))["feed"] as Dictionary<string, object>;
+            object entriesObj;
+            if (feed == null || !feed.TryGetValue("entry", out entriesObj)) return new List<Station>();
+            var entries = entriesObj as object[] ?? new object[] { entriesObj };
+            var ids = new List<string>();
+            foreach (Dictionary<string, object> e in entries.OfType<Dictionary<string, object>>())
+            {
+                try { ids.Add((string)((Dictionary<string, object>)((Dictionary<string, object>)e["id"])["attributes"])["im:id"]); } catch { }
+            }
+            if (ids.Count == 0) return new List<Station>();
+            var look = (Dictionary<string, object>)js.DeserializeObject(Fetch("https://itunes.apple.com/lookup?entity=podcast&id=" + string.Join(",", ids)));
+            var byId = new Dictionary<string, Dictionary<string, object>>();
+            foreach (var r in ((object[])look["results"]).OfType<Dictionary<string, object>>()) byId[Get(r, "collectionId")] = r;
+            var result = new List<Station>();
+            foreach (var id in ids)
+            {
+                Dictionary<string, object> r;
+                if (!byId.TryGetValue(id, out r)) continue;
+                string feedUrl = Get(r, "feedUrl");
+                if (feedUrl.Length == 0) continue;
+                string name = Get(r, "collectionName");
+                if (name.Length > 28) name = name.Substring(0, 27).TrimEnd() + "…";
+                result.Add(new Station(0, name, Get(r, "artistName"), null, true) { Feed = feedUrl });
+                if (result.Count >= 24) break;
+            }
+            for (int i = 0; i < result.Count; i++)
+                result[i].Freq = result.Count == 1 ? 98.0 : Math.Round(88.1 + i * (19.6 / (result.Count - 1)), 1);
+            return result;
+        }
+
+        // newest episode with an audio file: { url, title }
+        static string[] LatestEpisode(string feedUrl)
+        {
+            var doc = new XmlDocument { XmlResolver = null };
+            doc.LoadXml(Fetch(feedUrl));
+            foreach (XmlNode item in doc.SelectNodes("/rss/channel/item"))
+            {
+                var enc = item.SelectSingleNode("enclosure") as XmlElement;
+                if (enc == null) continue;
+                string url = enc.GetAttribute("url"), type = enc.GetAttribute("type");
+                if (url.Length == 0 || (type.Length > 0 && !type.StartsWith("audio"))) continue;
+                var t = item.SelectSingleNode("title");
+                return new[] { url, t != null ? t.InnerText.Trim() : "" };
+            }
+            return null;
+        }
+
+        void ResolveEpisode(Station s)
+        {
+            SetStatus("TUNING", false);
+            ThreadPool.QueueUserWorkItem(delegate {
+                string[] ep = null;
+                try { ep = LatestEpisode(s.Feed); } catch { }
+                Ui(() => {
+                    if (ep == null) { if (playing && stations.Length > 0 && stations[index] == s) SetStatus("NO EPISODE", false); return; }
+                    s.Url = ep[0]; s.Episode = ep[1];
+                    if (stations.Length > 0 && stations[index] == s) { genreText.Text = EpisodeLine(s); if (playing) StartStream(); }
+                });
+            });
+        }
+
+        static string EpisodeLine(Station s) { return s.Episode != null ? "Latest · " + s.Episode : s.Genre; }
 
         static string Get(Dictionary<string, object> d, string k)
         {
@@ -985,8 +1122,8 @@ namespace MinimalRadio
         {
             var s = stations[index];
             nameText.Text = s.Name;
-            genreText.Text = s.Genre;
-            bandText.Text = Track(s.Web ? "WEB" : "FM");
+            genreText.Text = EpisodeLine(s);
+            bandText.Text = Track(s.Podcast ? "POD" : s.Web ? "WEB" : "FM");
             countText.Text = (index + 1).ToString("00") + " / " + stations.Length.ToString("00");
             UpdateHeart(false);
             if (animate)
@@ -1005,7 +1142,17 @@ namespace MinimalRadio
             Log("TogglePlay -> " + playing + "\n" + Environment.StackTrace);
             playIcon.Data = playing ? PauseGeo : PlayGeo;
             playIcon.Margin = new Thickness(playing ? 0 : 3, 0, 0, 0);
-            if (playing) StartStream();
+            var cur = stations.Length > 0 ? stations[index] : null;
+            if (playing)
+            {
+                // a paused podcast carries on from where it stopped
+                if (cur != null && cur == pausedPodcast && player.Source != null) { pausedPodcast = null; player.Play(); }
+                else StartStream();
+            }
+            else if (cur != null && cur.Podcast && player.Source != null && player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+            {
+                tuneDelay.Stop(); player.Pause(); pausedPodcast = cur; SetStatus("PAUSED", false);
+            }
             else { tuneDelay.Stop(); player.Pause(); player.Source = null; StopWeb(); SetStatus("OFF", false); }
         }
 
@@ -1014,13 +1161,15 @@ namespace MinimalRadio
             StopWeb();
             SetStatus("TUNING", false);
             var s = stations[index];
+            pausedPodcast = null;
             if (s.Official != null && !webFailed) { player.Pause(); player.Source = null; StartWeb(s); return; }
+            if (s.Podcast && s.Url == null) { player.Pause(); player.Source = null; ResolveEpisode(s); return; }
             var urls = s.Url.Split('|');
             var item = new MediaPlaybackItem(MediaSource.CreateFromUri(new Uri(urls[Math.Min(urlAttempt, urls.Length - 1)])));
             var props = item.GetDisplayProperties();
             props.Type = Windows.Media.MediaPlaybackType.Music;
             props.MusicProperties.Title = s.Name;
-            props.MusicProperties.Artist = (s.Web ? "" : s.Freq.ToString("0.0", CultureInfo.InvariantCulture) + " FM · ") + s.Genre;
+            props.MusicProperties.Artist = s.Podcast ? (s.Episode ?? s.Genre) : (s.Web ? "" : s.Freq.ToString("0.0", CultureInfo.InvariantCulture) + " FM · ") + s.Genre;
             item.ApplyDisplayProperties(props);
             player.Volume = volume;
             player.Source = item;
@@ -1156,7 +1305,7 @@ namespace MinimalRadio
 
         bool IsFavorite(Station s)
         {
-            foreach (var f in favorites) if (f.Name == s.Name && f.Url == s.Url) return true;
+            foreach (var f in favorites) if (f.Name == s.Name && f.Key == s.Key) return true;
             return false;
         }
 
@@ -1164,7 +1313,7 @@ namespace MinimalRadio
         {
             if (stations.Length == 0) return;
             var s = stations[index];
-            int at = favorites.FindIndex(f => f.Name == s.Name && f.Url == s.Url);
+            int at = favorites.FindIndex(f => f.Name == s.Name && f.Key == s.Key);
             if (at >= 0) favorites.RemoveAt(at); else favorites.Add(s);
             SaveFavorites();
             UpdateHeart(true);
@@ -1196,7 +1345,7 @@ namespace MinimalRadio
             {
                 double fr = Math.Max(f.Freq, last + 0.2);
                 if (fr > 107.9) fr = 107.9;
-                outList.Add(new Station(fr, f.Name, f.Genre, f.Url, f.Web) { Official = f.Official });
+                outList.Add(new Station(fr, f.Name, f.Genre, f.Url, f.Web) { Official = f.Official, Feed = f.Feed, Episode = f.Episode });
                 last = fr;
             }
             return outList.ToArray();
@@ -1212,6 +1361,7 @@ namespace MinimalRadio
                     if (p.Length < 5) continue;
                     var st = new Station(double.Parse(p[1], CultureInfo.InvariantCulture), p[0], p[2], p[3], p[4] == "1");
                     if (p.Length > 5 && p[5].Length > 0) st.Official = p[5];
+                    if (p.Length > 6 && p[6].Length > 0) { st.Feed = p[6]; st.Url = null; }   // podcasts always play their newest episode
                     favorites.Add(st);
                 }
             }
@@ -1224,7 +1374,7 @@ namespace MinimalRadio
             {
                 Directory.CreateDirectory(IOPath.GetDirectoryName(FavPath));
                 File.WriteAllLines(FavPath, favorites.Select(f => string.Join("\t", new[] {
-                    f.Name, f.Freq.ToString("0.0", CultureInfo.InvariantCulture), f.Genre, f.Url, f.Web ? "1" : "0", f.Official ?? "" })).ToArray());
+                    f.Name, f.Freq.ToString("0.0", CultureInfo.InvariantCulture), f.Genre, f.Podcast ? "" : f.Url, f.Web ? "1" : "0", f.Official ?? "", f.Feed ?? "" })).ToArray());
             }
             catch { }
         }

@@ -1,6 +1,6 @@
 # Installs Windows Minimal Radio for the current user (no admin needed):
 #   - Radio.exe goes to %LOCALAPPDATA%\Programs\Windows Minimal Radio
-#   - Start menu and desktop shortcuts named "Windows Minimal Radio"
+#   - Start menu and desktop shortcuts named "Radio"
 # Uses -From <path to Radio.exe> if given, otherwise downloads the latest release from GitHub.
 param([string]$From)
 $ErrorActionPreference = 'Stop'
@@ -22,19 +22,23 @@ else {
 }
 
 $shell = New-Object -ComObject WScript.Shell
+# shortcuts from older installs had the project's name; the app itself is just "Radio"
+foreach ($old in @((Join-Path ([Environment]::GetFolderPath('Programs')) "Windows Minimal Radio.lnk"), (Join-Path ([Environment]::GetFolderPath('Desktop')) "Windows Minimal Radio.lnk"))) {
+    Remove-Item $old -ErrorAction SilentlyContinue
+}
 $places = @(
-    (Join-Path ([Environment]::GetFolderPath('Programs')) "Windows Minimal Radio.lnk"),
-    (Join-Path ([Environment]::GetFolderPath('Desktop'))  "Windows Minimal Radio.lnk")
+    (Join-Path ([Environment]::GetFolderPath('Programs')) "Radio.lnk"),
+    (Join-Path ([Environment]::GetFolderPath('Desktop'))  "Radio.lnk")
 )
 foreach ($lnk in $places) {
     $s = $shell.CreateShortcut($lnk)
     $s.TargetPath = $exe
     $s.WorkingDirectory = $dest
     $s.IconLocation = "$exe,0"
-    $s.Description = "Windows Minimal Radio"
+    $s.Description = "Radio: a minimal internet radio and podcast player"
     $s.Save()
 }
 
 Write-Host "Installed: $exe"
-Write-Host "Shortcuts: Start menu and desktop ('Windows Minimal Radio')"
+Write-Host "Shortcuts: Start menu and desktop ('Radio')"
 Start-Process $exe

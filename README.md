@@ -1,6 +1,6 @@
 # Windows Minimal Radio
 
-A free, open-source, super-minimal **internet radio app for Windows 10 and 11**. Tune live radio stations from 40+ countries with a classic FM-style dial, save your favorites, and keep a tiny island player at the top of your screen while you work.
+A free, open-source, super-minimal **internet radio and podcast app for Windows 10 and 11**. Tune live radio stations from 40+ countries or by genre with a classic FM-style dial, play the latest episodes of top podcasts, save your favorites, and keep a tiny island player at the top of your screen while you work.
 
 <img src="docs/screenshot.png" width="320" alt="Windows Minimal Radio app">
 
@@ -10,6 +10,8 @@ A free, open-source, super-minimal **internet radio app for Windows 10 and 11**.
 
 - **Tuning dial.** Drag it, scroll over it, or use ← →. The frequency glides as you tune.
 - **Stations from 40+ countries.** Pick a country (or any country found from your location) and its stations load live from the free [radio-browser.info](https://www.radio-browser.info) directory.
+- **Genres.** Browse live stations by style: Jazz, News, Sports, Pop, Rock, Hip-hop, Classical, Electronic, Lo-fi & chill, Talk, Reggae and Oldies.
+- **Podcasts.** Top shows from Apple's free public podcast charts (overall, News, Comedy, Society & culture, Tech, Business, True crime, Sports, Education). Each plays its newest episode straight from the show's own public feed. Pause keeps your place, and ♥ a show to keep it in Favorites.
 - **Curated lists.** Hand-picked *Global picks* (SomaFM, KEXP, Radio Paradise, FIP and more) and a curated Ethiopia list.
 - **Media keys and the Windows media flyout** work for normal streams.
 - **Tune in near you.** With your permission, the app uses Windows location once to find your country and tune in to local stations. It's optional, asked once, and available any time as *Near me* in the picker.
@@ -46,7 +48,7 @@ Requires Windows 10 or 11, 64-bit. The WebView2 runtime it uses is built into Wi
 | F11 | Maximize / restore |
 | Esc | Close picker, leave mini player, restore, or minimize |
 
-Start options: `--play` begins playing immediately, `--mini` opens as the mini player, `--max` opens full-screen.
+Start options: `--play` begins playing immediately, `--mini` opens as the island mini player, `--max` opens full-screen, `--picker` opens the station picker.
 
 ## Build from source
 
@@ -62,7 +64,7 @@ Location is only used when you choose **Use my location**. Windows asks for perm
 
 ## About the streams
 
-Streams belong to their broadcasters, and the app only plays their public feeds.
+Streams and podcasts belong to their broadcasters and creators, and the app only plays their public feeds.
 
 - A few stations have no open feed. For those, the app plays the broadcaster's own official web player hidden inside the app.
 - If a station's feed is offline, the app shows *NO SIGNAL* until it's back on air.
