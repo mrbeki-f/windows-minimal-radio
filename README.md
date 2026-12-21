@@ -9,9 +9,10 @@ A free, open-source, super-minimal **internet radio app for Windows 10 and 11**.
 ## Features
 
 - **Tuning dial.** Drag it, scroll over it, or use ← →. The frequency glides as you tune.
-- **Stations from 40+ countries.** Pick a country and its stations load live from the free [radio-browser.info](https://www.radio-browser.info) directory.
+- **Stations from 40+ countries.** Pick a country (or any country found from your location) and its stations load live from the free [radio-browser.info](https://www.radio-browser.info) directory.
 - **Curated lists.** Hand-picked *Global picks* (SomaFM, KEXP, Radio Paradise, FIP and more) and a curated Ethiopia list.
 - **Media keys and the Windows media flyout** work for normal streams.
+- **Tune in near you.** With your permission, the app uses Windows location once to find your country and tune in to local stations. It's optional, asked once, and available any time as *Near me* in the picker.
 - **Favorites.** Tap the ♥ next to any station (or press F) to save it. Your favorites from any country sit together at the top of the picker.
 - **Mini player.** A tiny always-on-top pill with the station, play/pause and next/previous. Drag it anywhere; press M or its knob to switch.
 - **Full-screen mode** keeps the card floating, with the frequency drawn huge and faint behind it.
@@ -20,7 +21,9 @@ A free, open-source, super-minimal **internet radio app for Windows 10 and 11**.
 
 ## Download
 
-Get the latest `Radio.zip` from **Releases**, unzip it and run `Radio.exe`. Keep the two DLLs in the same folder.
+**[⬇ Download Radio.exe](https://github.com/mrbeki-f/windows-minimal-radio/releases/latest/download/Radio.exe)**: a single file, nothing to install. Just run it.
+
+Windows may show a SmartScreen warning because the app isn't code-signed. Choose **More info → Run anyway**.
 
 Requires Windows 10 or 11, 64-bit. The WebView2 runtime it uses is built into Windows 11.
 
@@ -47,6 +50,10 @@ Start options: `--play` begins playing immediately, `--mini` opens as the mini p
 
 This uses the C# compiler that ships with Windows (.NET Framework 4.8), so no Visual Studio is needed. The first run downloads Microsoft's WebView2 SDK package from nuget.org. The output goes to `dist\`.
 
+## Privacy
+
+Location is only used when you choose **Use my location**. Windows asks for permission first. The position is rounded to about 1 km and sent once to a free lookup service ([BigDataCloud](https://www.bigdatacloud.com), or [OpenStreetMap Nominatim](https://nominatim.org) as a backup) to find your country. Only the country code is saved, on your PC.
+
 ## About the streams
 
 Streams belong to their broadcasters, and the app only plays their public feeds.
@@ -59,10 +66,10 @@ Streams belong to their broadcasters, and the app only plays their public feeds.
 Contributions are welcome! Open an issue for bugs, ideas or a station or country that should be added (please include a working stream link), or send a pull request.
 
 - All the app code is in `src/Radio.cs`. The curated station lists (`Global`, `Ethiopia`) are near the top.
-- Build with `.\build.ps1` and test your change before opening a pull request.
+- Build with `.\build.ps1` (it produces one standalone `dist\Radio.exe`) and test your change before opening a pull request.
 
 ## License
 
 Windows Minimal Radio is open source under the [MIT License](LICENSE).
 
-The release download also includes Microsoft's WebView2 files (`Microsoft.Web.WebView2.Core.dll` and `WebView2Loader.dll`). They are Microsoft's, under Microsoft's own WebView2 SDK license, and are not covered by the MIT License. Station names and streams belong to their broadcasters.
+`Radio.exe` has Microsoft's WebView2 files (`Microsoft.Web.WebView2.Core.dll` and `WebView2Loader.dll`) built in. They are Microsoft's, under Microsoft's own WebView2 SDK license, and are not covered by the MIT License. Station names and streams belong to their broadcasters.

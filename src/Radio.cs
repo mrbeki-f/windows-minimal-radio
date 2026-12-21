@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
+using Windows.Devices.Geolocation;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -45,6 +46,16 @@ namespace MinimalRadio
         static void Main()
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            // Radio.exe carries Microsoft's WebView2 files inside itself, so it runs as a single file
+            AppDomain.CurrentDomain.AssemblyResolve += (s, e) => {
+                if (new System.Reflection.AssemblyName(e.Name).Name != "Microsoft.Web.WebView2.Core") return null;
+                using (var st = typeof(Program).Assembly.GetManifestResourceStream("wv2core"))
+                {
+                    if (st == null) return null;
+                    var buf = new MemoryStream(); st.CopyTo(buf);
+                    return System.Reflection.Assembly.Load(buf.ToArray());
+                }
+            };
             // make awaits resume on the UI thread even for work started before the message loop runs
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             var app = new Application();
@@ -125,6 +136,16 @@ namespace MinimalRadio
 
         Station[] stations = Ethiopia;
         string countryCode = "ET";
+        // ---- location (only ever used after the user says yes) ----
+        bool locAsked;          // the "tune in near you?" card has been shown once
+        string nearCode;        // country found from the last location lookup
+        Grid locCard;
+        TextBlock locTitle, locBody;
+        Border locPrimary;
+        TextBlock locPrimaryText, locSecondary;
+        Action locPrimaryAction;
+        bool locOpen;
+        static readonly Geometry PinGeo = Geometry.Parse("M 12,2 C 8.1,2 5,5.1 5,9 C 5,14.2 12,22 12,22 C 12,22 19,14.2 19,9 C 19,5.1 15.9,2 12,2 Z M 12,11.5 A 2.5,2.5 0 1 1 12,6.5 A 2.5,2.5 0 1 1 12,11.5 Z");
         // ---- favorites ----
         readonly List<Station> favorites = new List<Station>();
         static readonly string FavPath = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MinimalRadio", "favorites.txt");
@@ -225,6 +246,7 @@ namespace MinimalRadio
                 var args = Environment.GetCommandLineArgs();
                 if (Array.IndexOf(args, "--mini") > 0) ToggleMini();
                 else if (Array.IndexOf(args, "--max") > 0) ToggleMaximize();
+                if (!locAsked && !mini) { locAsked = true; SaveSettings(); ShowLocCard(true); }   // asked once; "Near me" in the picker any time later
             };
             LoadCountry(countryCode, index, autoplay);
         }
@@ -390,6 +412,9 @@ namespace MinimalRadio
             picker = BuildPicker();
             Grid.SetRow(picker, 2); Grid.SetRowSpan(picker, 4);
             root.Children.Add(picker);
+            locCard = BuildLocCard();
+            Grid.SetRow(locCard, 2); Grid.SetRowSpan(locCard, 4);
+            root.Children.Add(locCard);
 
             // full-screen stage: when maximized the card keeps floating, centred, with the frequency huge and faint behind it
             ambientFreq = new TextBlock { FontSize = 200, FontWeight = FontWeights.Light, Foreground = AmbientInk, Text = freqText.Text };
@@ -440,6 +465,7 @@ namespace MinimalRadio
             pickerList.Children.Add(h0);
             pickerList.Children.Add(CountryRow(Pinned[0], favorites.Count == 0 ? "Tap ♥ on any station to save it here" :
                 favorites.Count + (favorites.Count == 1 ? " station · " : " stations · ") + string.Join(", ", favorites.Take(3).Select(f => f.Name)) + (favorites.Count > 3 ? "…" : "")));
+            pickerList.Children.Add(CountryRow(new Country("NEAR", "Near me"), nearCode != null ? CountryName(nearCode) + " · from your location" : "Tune in to stations where you are"));
             var h1 = Label("FEATURED", Muted); h1.Margin = new Thickness(0, 22, 0, 6);
             pickerList.Children.Add(h1);
             pickerList.Children.Add(CountryRow(Pinned[1], Ethiopia.Length + " stations · Addis Ababa & online"));
@@ -465,7 +491,11 @@ namespace MinimalRadio
             var row = new Border { Child = grid, Background = Brushes.Transparent, Cursor = Cursors.Hand, BorderBrush = Hairline, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 2, 0) };
             row.MouseEnter += delegate { row.Background = HoverFill; };
             row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
-            row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; ShowPicker(false); if (c.Code != countryCode) LoadCountry(c.Code, -1, false); };
+            row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) {
+                e.Handled = true; ShowPicker(false);
+                if (c.Code == "NEAR") { ShowLocCard(true); return; }
+                if (c.Code != countryCode) LoadCountry(c.Code, -1, false);
+            };
             return row;
         }
 
@@ -594,6 +624,7 @@ namespace MinimalRadio
             if (!mini)
             {
                 if (pickerOpen) ShowPicker(false);
+                if (locOpen) CloseLocCard();
                 if (maximized) ToggleMaximize();
                 miniRestore = new Rect(Left, Top, Width, Height);
                 card.Visibility = Visibility.Collapsed; pill.Visibility = Visibility.Visible;
@@ -759,6 +790,7 @@ namespace MinimalRadio
         {
             foreach (var c in Pinned) if (c.Code == code) return c.Name;
             foreach (var c in AllCountries) if (c.Code == code) return c.Name;
+            try { return new RegionInfo(code).EnglishName; } catch { }
             return code;
         }
 
@@ -920,6 +952,21 @@ namespace MinimalRadio
         {
             if (web != null) return;
             string data = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MinimalRadio", "webview");
+            if (!File.Exists(IOPath.Combine(AppDomain.CurrentDomain.BaseDirectory, "WebView2Loader.dll")))
+            {
+                // unpack the native loader that is embedded in Radio.exe
+                string bin = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MinimalRadio", "bin");
+                string dll = IOPath.Combine(bin, "WebView2Loader.dll");
+                using (var st = typeof(Program).Assembly.GetManifestResourceStream("wv2loader"))
+                {
+                    if (st != null && (!File.Exists(dll) || new FileInfo(dll).Length != st.Length))
+                    {
+                        Directory.CreateDirectory(bin);
+                        using (var f = File.Create(dll)) st.CopyTo(f);
+                    }
+                }
+                CoreWebView2Environment.SetLoaderDllFolderPath(bin);
+            }
             var env = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
             // an off-screen host window that is never shown
             webHost = new HwndSource(new HwndSourceParameters("RadioWebHost") { Width = 480, Height = 320, WindowStyle = unchecked((int)0x80000000) });
@@ -1012,7 +1059,7 @@ namespace MinimalRadio
                 case Key.F: ToggleFavorite(); break;
                 case Key.F11: if (!mini) ToggleMaximize(); break;
                 case Key.M: ToggleMini(); break;
-                case Key.Escape: if (pickerOpen) ShowPicker(false); else if (mini) ToggleMini(); else if (maximized) ToggleMaximize(); else WindowState = WindowState.Minimized; break;
+                case Key.Escape: if (locOpen) CloseLocCard(); else if (pickerOpen) ShowPicker(false); else if (mini) ToggleMini(); else if (maximized) ToggleMaximize(); else WindowState = WindowState.Minimized; break;
                 default: return;
             }
             e.Handled = true;
@@ -1093,6 +1140,146 @@ namespace MinimalRadio
             catch { }
         }
 
+        // ================= location =================
+        Grid BuildLocCard()
+        {
+            var g = new Grid { Background = Bg, Visibility = Visibility.Collapsed, Margin = new Thickness(-28, 14, -28, -2) };
+            g.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+            var st = new StackPanel { Margin = new Thickness(28, 46, 28, 0) };
+            var pinBg = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(26), Background = Frozen(Color.FromArgb(0x1F, AccentC.R, AccentC.G, AccentC.B)), HorizontalAlignment = HorizontalAlignment.Left,
+                Child = new ShapePath { Data = PinGeo, Stroke = Accent, StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform, Width = 18, Height = 24, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            st.Children.Add(pinBg);
+            locTitle = new TextBlock { FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = Ink, Margin = new Thickness(0, 22, 0, 0), TextWrapping = TextWrapping.Wrap };
+            locBody = new TextBlock { FontSize = 14, Foreground = Muted, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
+            st.Children.Add(locTitle); st.Children.Add(locBody);
+            locPrimaryText = new TextBlock { FontSize = 14.5, FontWeight = FontWeights.SemiBold, Foreground = Bg, HorizontalAlignment = HorizontalAlignment.Center };
+            locPrimary = new Border { Background = Ink, CornerRadius = new CornerRadius(24), Height = 48, Margin = new Thickness(0, 30, 0, 0), Cursor = Cursors.Hand, Child = locPrimaryText };
+            locPrimaryText.VerticalAlignment = VerticalAlignment.Center;
+            var sc = new ScaleTransform(1, 1); locPrimary.RenderTransformOrigin = new Point(0.5, 0.5); locPrimary.RenderTransform = sc;
+            locPrimary.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(sc, 0.96); };
+            locPrimary.MouseLeave += delegate { Pop(sc, 1); };
+            locPrimary.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(sc, 1); if (locPrimaryAction != null) locPrimaryAction(); };
+            st.Children.Add(locPrimary);
+            locSecondary = new TextBlock { Text = "Not now", FontSize = 14, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(12, 4, 12, 4), Cursor = Cursors.Hand, Background = Brushes.Transparent };
+            locSecondary.MouseEnter += delegate { locSecondary.Foreground = Ink; };
+            locSecondary.MouseLeave += delegate { locSecondary.Foreground = Muted; };
+            locSecondary.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; CloseLocCard(); };
+            st.Children.Add(locSecondary);
+            g.Children.Add(st);
+            return g;
+        }
+
+        void SetLoc(string title, string body, string primary, Action action, bool showSecondary)
+        {
+            locTitle.Text = title; locBody.Text = body;
+            locPrimary.Visibility = primary != null ? Visibility.Visible : Visibility.Collapsed;
+            locPrimaryText.Text = primary ?? "";
+            locPrimaryAction = action;
+            locSecondary.Visibility = showSecondary ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void ShowLocCard(bool ask)
+        {
+            if (pickerOpen) ShowPicker(false);
+            locOpen = true;
+            SetLoc("Tune in near you?",
+                   "Radio can use your location to find stations from where you are. It's only used when you choose, and only your country is kept.",
+                   "Use my location", FindMe, true);
+            locCard.Visibility = Visibility.Visible;
+            locCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+        }
+
+        void CloseLocCard()
+        {
+            locOpen = false;
+            locCard.Visibility = Visibility.Collapsed;
+        }
+
+        async void FindMe()
+        {
+            SetLoc("Finding you…", "Asking Windows for your location.", null, null, false);
+            string code = null;
+            string problem = null;
+            try
+            {
+                var access = await AsTask(Geolocator.RequestAccessAsync());
+                if (access != GeolocationAccessStatus.Allowed) problem = "denied";
+                else
+                {
+                    var pos = await AsTask(new Geolocator { DesiredAccuracy = PositionAccuracy.Default }.GetGeopositionAsync(TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(20)));
+                    double lat = pos.Coordinate.Point.Position.Latitude, lon = pos.Coordinate.Point.Position.Longitude;
+                    SetLoc("Finding you…", "Looking up your country.", null, null, false);
+                    code = await Task.Run(() => CountryFromPosition(lat, lon));
+                    if (code == null) problem = "lookup";
+                }
+            }
+            catch (UnauthorizedAccessException) { problem = "denied"; }
+            catch { problem = "position"; }
+            if (!locOpen) return;   // closed while waiting
+            if (problem == "denied")
+            {
+                SetLoc("Location is off", "Windows isn't sharing your location with apps. Turn on Location and \"Let desktop apps access your location\" in Settings, then try again.",
+                       "Open location settings", () => { try { System.Diagnostics.Process.Start("ms-settings:privacy-location"); } catch { } SetLoc("Location is off", "When it's on, come back and try again.", "Try again", FindMe, true); }, true);
+                return;
+            }
+            if (problem != null)
+            {
+                SetLoc("Couldn't find you", problem == "lookup" ? "Check your internet connection and try again." : "Windows couldn't get your location right now. Try again in a moment.", "Try again", FindMe, true);
+                return;
+            }
+            nearCode = code;
+            SaveSettings();
+            SetLoc("You're in " + CountryName(code), "Tuning in to local stations…", null, null, false);
+            await Task.Delay(1100);
+            if (!locOpen) return;
+            CloseLocCard();
+            LoadCountry(code, -1, true);
+        }
+
+        static Task<T> AsTask<T>(Windows.Foundation.IAsyncOperation<T> op)
+        {
+            var tcs = new TaskCompletionSource<T>();
+            op.Completed = (o, st) => {
+                if (st == Windows.Foundation.AsyncStatus.Completed) tcs.TrySetResult(o.GetResults());
+                else if (st == Windows.Foundation.AsyncStatus.Error) tcs.TrySetException(o.ErrorCode);
+                else tcs.TrySetCanceled();
+            };
+            return tcs.Task;
+        }
+
+        // Turns a position into a country code. Coordinates are rounded to about 1 km before they leave this PC.
+        static string CountryFromPosition(double lat, double lon)
+        {
+            string la = Math.Round(lat, 2).ToString(CultureInfo.InvariantCulture), lo = Math.Round(lon, 2).ToString(CultureInfo.InvariantCulture);
+            var tries = new[] {
+                "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + la + "&longitude=" + lo + "&localityLanguage=en",
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=3&lat=" + la + "&lon=" + lo
+            };
+            foreach (var url in tries)
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(url);
+                    req.UserAgent = "WindowsMinimalRadio/1.3 (+https://github.com/mrbeki-f/windows-minimal-radio)";
+                    req.Timeout = 9000;
+                    string json;
+                    using (var resp = req.GetResponse())
+                    using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) json = r.ReadToEnd();
+                    var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+                    object cc;
+                    if (d.TryGetValue("countryCode", out cc) && cc is string && ((string)cc).Length == 2) return ((string)cc).ToUpperInvariant();
+                    object addr;
+                    if (d.TryGetValue("address", out addr) && addr is Dictionary<string, object>)
+                    {
+                        var a = (Dictionary<string, object>)addr;
+                        if (a.TryGetValue("country_code", out cc) && cc is string && ((string)cc).Length == 2) return ((string)cc).ToUpperInvariant();
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
         void LoadSettings()
         {
             LoadFavorites();
@@ -1104,6 +1291,8 @@ namespace MinimalRadio
                     countryCode = parts[0];
                     index = int.Parse(parts[1], CultureInfo.InvariantCulture);
                     volume = Math.Max(0, Math.Min(1, double.Parse(parts[2], CultureInfo.InvariantCulture)));
+                    if (parts.Length >= 4) locAsked = parts[3] == "1";
+                    if (parts.Length >= 5 && parts[4].Length == 2) nearCode = parts[4];
                 }
                 // older settings files (index|volume) are ignored: start on Ethiopia
             }
@@ -1115,7 +1304,7 @@ namespace MinimalRadio
             try
             {
                 Directory.CreateDirectory(IOPath.GetDirectoryName(settingsPath));
-                File.WriteAllText(settingsPath, countryCode + "|" + index.ToString(CultureInfo.InvariantCulture) + "|" + volume.ToString(CultureInfo.InvariantCulture));
+                File.WriteAllText(settingsPath, countryCode + "|" + index.ToString(CultureInfo.InvariantCulture) + "|" + volume.ToString(CultureInfo.InvariantCulture) + "|" + (locAsked ? "1" : "0") + "|" + (nearCode ?? ""));
             }
             catch { }
         }
