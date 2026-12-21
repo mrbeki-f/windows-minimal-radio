@@ -12,6 +12,7 @@ A super-minimal internet radio for Windows, with a focus on Ethiopian stations.
 - **Ethiopia first.** 18 Ethiopian stations, including Sheger FM 102.1, Fana FM 98.1, FM Addis 97.1, EBC 104.7, Ahadu 94.3, Bisrat 101.1, Ethio FM 107.8, Tizita FM, EthiOldies and more.
 - **Any country.** A picker with about 40 more countries, loaded live from the free [radio-browser.info](https://www.radio-browser.info) directory.
 - **Media keys and the Windows media flyout** work for normal streams.
+- **Favorites.** Tap the ♥ next to any station (or press F) to save it. Your favorites from any country sit together at the top of the picker.
 - **Mini player.** A tiny always-on-top pill with the station, play/pause and next/previous. Drag it anywhere; press M or its knob to switch.
 - **Full-screen mode** keeps the card floating, with the frequency drawn huge and faint behind it.
 - **Knob-style window controls** for mini player, minimize, maximize and close.
@@ -31,6 +32,7 @@ Requires Windows 10 or 11, 64-bit. The WebView2 runtime it uses is built into Wi
 | ← → | Previous / next station |
 | ↑ ↓ | Volume |
 | C | Country picker |
+| F | Favorite / unfavorite station |
 | M | Mini player / full radio |
 | F11 | Maximize / restore |
 | Esc | Close picker, leave mini player, restore, or minimize |

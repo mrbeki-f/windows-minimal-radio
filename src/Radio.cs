@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -109,7 +109,7 @@ namespace MinimalRadio
             new Station(106.7, "Left Coast 70s", "Classic rock",         "https://ice6.somafm.com/seventies-128-mp3", true),
         };
 
-        static readonly Country[] Pinned = { new Country("ET", "Ethiopia"), new Country("GLOBAL", "Global picks") };
+        static readonly Country[] Pinned = { new Country("FAV", "Favorites"), new Country("ET", "Ethiopia"), new Country("GLOBAL", "Global picks") };
         static readonly Country[] AllCountries = new[] {
             new Country("ER","Eritrea"), new Country("KE","Kenya"), new Country("SO","Somalia"), new Country("DJ","Djibouti"),
             new Country("SD","Sudan"), new Country("UG","Uganda"), new Country("TZ","Tanzania"), new Country("NG","Nigeria"),
@@ -125,6 +125,12 @@ namespace MinimalRadio
 
         Station[] stations = Ethiopia;
         string countryCode = "ET";
+        // ---- favorites ----
+        readonly List<Station> favorites = new List<Station>();
+        static readonly string FavPath = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MinimalRadio", "favorites.txt");
+        static readonly Geometry HeartGeo = Geometry.Parse("M 12,21 C 12,21 2,14.5 2,8 C 2,4.7 4.6,2.5 7.4,2.5 C 9.4,2.5 11,3.7 12,5.2 C 13,3.7 14.6,2.5 16.6,2.5 C 19.4,2.5 22,4.7 22,8 C 22,14.5 12,21 12,21 Z");
+        ShapePath heart;
+        readonly ScaleTransform heartScale = new ScaleTransform(1, 1);
         int index = DefaultEthiopiaIndex();
         int urlAttempt;
         static int DefaultEthiopiaIndex() { return Math.Max(0, Array.FindIndex(Ethiopia, x => x.Name == "Sheger FM")); }
@@ -288,8 +294,20 @@ namespace MinimalRadio
             freqRow.Children.Add(bandText);
             center.Children.Add(freqRow);
 
-            nameText = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Ink, Margin = new Thickness(1, 14, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-            center.Children.Add(nameText);
+            nameText = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Ink, Margin = new Thickness(1, 14, 40, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            var nameRow = new Grid();
+            nameRow.Children.Add(nameText);
+            heart = new ShapePath { Data = HeartGeo, Stretch = Stretch.Uniform, Width = 21, Height = 19, StrokeThickness = 1.6, Stroke = Muted, Fill = Brushes.Transparent, StrokeLineJoin = PenLineJoin.Round,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var heartBtn = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = heart, ToolTip = "Favorite (F)",
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -6, -1),
+                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = heartScale };
+            heartBtn.MouseEnter += delegate { heartBtn.Background = HoverFill; };
+            heartBtn.MouseLeave += delegate { heartBtn.Background = Brushes.Transparent; };
+            heartBtn.MouseLeftButtonDown += delegate(object s2, MouseButtonEventArgs e) { e.Handled = true; };
+            heartBtn.MouseLeftButtonUp += delegate(object s2, MouseButtonEventArgs e) { e.Handled = true; ToggleFavorite(); };
+            nameRow.Children.Add(heartBtn);
+            center.Children.Add(nameRow);
             var genreRow = new Grid { Margin = new Thickness(1, 4, 0, 0) };
             genreText = new TextBlock { FontSize = 13.5, Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 56, 0) };
             countText = new TextBlock { FontSize = 12, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
@@ -418,10 +436,14 @@ namespace MinimalRadio
         void RebuildPickerList()
         {
             pickerList.Children.Clear();
-            var h1 = Label("FEATURED", Muted); h1.Margin = new Thickness(0, 4, 0, 6);
+            var h0 = Label("YOURS", Muted); h0.Margin = new Thickness(0, 4, 0, 6);
+            pickerList.Children.Add(h0);
+            pickerList.Children.Add(CountryRow(Pinned[0], favorites.Count == 0 ? "Tap ♥ on any station to save it here" :
+                favorites.Count + (favorites.Count == 1 ? " station · " : " stations · ") + string.Join(", ", favorites.Take(3).Select(f => f.Name)) + (favorites.Count > 3 ? "…" : "")));
+            var h1 = Label("FEATURED", Muted); h1.Margin = new Thickness(0, 22, 0, 6);
             pickerList.Children.Add(h1);
-            pickerList.Children.Add(CountryRow(Pinned[0], Ethiopia.Length + " stations · Addis Ababa & online"));
-            pickerList.Children.Add(CountryRow(Pinned[1], "Hand-picked from around the world"));
+            pickerList.Children.Add(CountryRow(Pinned[1], Ethiopia.Length + " stations · Addis Ababa & online"));
+            pickerList.Children.Add(CountryRow(Pinned[2], "Hand-picked from around the world"));
             var h2 = Label("ALL COUNTRIES", Muted); h2.Margin = new Thickness(0, 22, 0, 6);
             pickerList.Children.Add(h2);
             foreach (var c in AllCountries) pickerList.Children.Add(CountryRow(c, null));
@@ -687,6 +709,13 @@ namespace MinimalRadio
             countryCode = code;
             chipText.Text = CountryName(code);
             int req = ++loadRequest;
+            if (code == "FAV")
+            {
+                var list = FavoritesOnDial();
+                SetStations(list, startIndex < 0 ? 0 : startIndex, autoplay);
+                if (list.Length == 0) { nameText.Text = "No favorites yet"; genreText.Text = "Tap ♥ on any station to save it"; countText.Text = ""; UpdateHeart(false); }
+                return;
+            }
             if (code == "ET" || code == "GLOBAL")
             {
                 SetStations(code == "ET" ? Ethiopia : Global, startIndex < 0 ? (code == "ET" ? DefaultEthiopiaIndex() : 0) : startIndex, autoplay);
@@ -838,6 +867,7 @@ namespace MinimalRadio
             genreText.Text = s.Genre;
             bandText.Text = Track(s.Web ? "WEB" : "FM");
             countText.Text = (index + 1).ToString("00") + " / " + stations.Length.ToString("00");
+            UpdateHeart(false);
             if (animate)
             {
                 var a = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(260));
@@ -978,7 +1008,8 @@ namespace MinimalRadio
                 case Key.Right: Step(1); break;
                 case Key.Up: if (pickerOpen) return; SetVolume(volume + 0.05); SaveSettings(); break;
                 case Key.Down: if (pickerOpen) return; SetVolume(volume - 0.05); SaveSettings(); break;
-                case Key.C: ShowPicker(!pickerOpen); break;
+                case Key.C: if (!mini) ShowPicker(!pickerOpen); break;
+                case Key.F: ToggleFavorite(); break;
                 case Key.F11: if (!mini) ToggleMaximize(); break;
                 case Key.M: ToggleMini(); break;
                 case Key.Escape: if (pickerOpen) ShowPicker(false); else if (mini) ToggleMini(); else if (maximized) ToggleMaximize(); else WindowState = WindowState.Minimized; break;
@@ -987,8 +1018,84 @@ namespace MinimalRadio
             e.Handled = true;
         }
 
+        bool IsFavorite(Station s)
+        {
+            foreach (var f in favorites) if (f.Name == s.Name && f.Url == s.Url) return true;
+            return false;
+        }
+
+        void ToggleFavorite()
+        {
+            if (stations.Length == 0) return;
+            var s = stations[index];
+            int at = favorites.FindIndex(f => f.Name == s.Name && f.Url == s.Url);
+            if (at >= 0) favorites.RemoveAt(at); else favorites.Add(s);
+            SaveFavorites();
+            UpdateHeart(true);
+            if (pickerOpen) RebuildPickerList();
+        }
+
+        void UpdateHeart(bool animate)
+        {
+            bool fav = stations.Length > 0 && IsFavorite(stations[index]);
+            heart.Fill = fav ? Accent : Brushes.Transparent;
+            heart.Stroke = fav ? Accent : Muted;
+            heart.Visibility = stations.Length > 0 ? Visibility.Visible : Visibility.Hidden;
+            if (animate)
+            {
+                var pop = new DoubleAnimation(fav ? 1.35 : 0.8, 1, TimeSpan.FromMilliseconds(fav ? 420 : 240)) { EasingFunction = new ElasticEase { Oscillations = 1, Springiness = 4 } };
+                if (!fav) pop.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+                heartScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+                heartScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+            }
+        }
+
+        // favorites keep their real frequencies; two on the same spot are nudged apart so the dial stays readable
+        Station[] FavoritesOnDial()
+        {
+            var sorted = favorites.OrderBy(f => f.Freq).ToList();
+            var outList = new List<Station>();
+            double last = 0;
+            foreach (var f in sorted)
+            {
+                double fr = Math.Max(f.Freq, last + 0.2);
+                if (fr > 107.9) fr = 107.9;
+                outList.Add(new Station(fr, f.Name, f.Genre, f.Url, f.Web) { Official = f.Official });
+                last = fr;
+            }
+            return outList.ToArray();
+        }
+
+        void LoadFavorites()
+        {
+            try
+            {
+                foreach (var line in File.ReadAllLines(FavPath))
+                {
+                    var p = line.Split('\t');
+                    if (p.Length < 5) continue;
+                    var st = new Station(double.Parse(p[1], CultureInfo.InvariantCulture), p[0], p[2], p[3], p[4] == "1");
+                    if (p.Length > 5 && p[5].Length > 0) st.Official = p[5];
+                    favorites.Add(st);
+                }
+            }
+            catch { }
+        }
+
+        void SaveFavorites()
+        {
+            try
+            {
+                Directory.CreateDirectory(IOPath.GetDirectoryName(FavPath));
+                File.WriteAllLines(FavPath, favorites.Select(f => string.Join("\t", new[] {
+                    f.Name, f.Freq.ToString("0.0", CultureInfo.InvariantCulture), f.Genre, f.Url, f.Web ? "1" : "0", f.Official ?? "" })).ToArray());
+            }
+            catch { }
+        }
+
         void LoadSettings()
         {
+            LoadFavorites();
             try
             {
                 var parts = File.ReadAllText(settingsPath).Split('|');
