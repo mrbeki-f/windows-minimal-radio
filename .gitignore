@@ -1,0 +1,6 @@
+dist/
+.build/
+*.exe
+*.dll
+*.pdb
+debug.log

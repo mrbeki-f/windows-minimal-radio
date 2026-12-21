@@ -1,0 +1,877 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Web.WebView2.Core;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+using WinPlayer = Windows.Media.Playback.MediaPlayer;
+using IOPath = System.IO.Path;
+using ShapePath = System.Windows.Shapes.Path;
+
+namespace MinimalRadio
+{
+    class Station
+    {
+        public double Freq; public string Name; public string Genre; public string Url; public bool Web;
+        public string Official;   // broadcaster's own web player, played hidden inside the app
+        public Station(double f, string n, string g, string u, bool web) { Freq = f; Name = n; Genre = g; Url = u; Web = web; }
+    }
+
+    class Country
+    {
+        public string Code, Name;
+        public Country(string c, string n) { Code = c; Name = n; }
+    }
+
+    static class Program
+    {
+        [STAThread]
+        static void Main()
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            // make awaits resume on the UI thread even for work started before the message loop runs
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+            var app = new Application();
+            app.Run(new RadioWindow());
+        }
+    }
+
+    class RadioWindow : Window
+    {
+        // ---------- palette & type ----------
+        static readonly Color BgC = Color.FromRgb(0xF4, 0xF2, 0xEE);
+        static readonly Color InkC = Color.FromRgb(0x14, 0x14, 0x14);
+        static readonly Color MutedC = Color.FromRgb(0x9A, 0x96, 0x8E);
+        static readonly Color AccentC = Color.FromRgb(0xFF, 0x4F, 0x1A);
+        static readonly Brush Ink = Frozen(InkC), Muted = Frozen(MutedC), Accent = Frozen(AccentC), Bg = Frozen(BgC);
+        static readonly Brush Hairline = Frozen(Color.FromArgb(0x26, MutedC.R, MutedC.G, MutedC.B));
+        static readonly Brush HoverFill = Frozen(Color.FromArgb(0x10, 0, 0, 0));
+        static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
+        // Static Segoe UI faces (real Light / Semilight / Semibold files) + fallbacks for Ethiopic, CJK, Indic, Arabic
+        static readonly FontFamily UiFont = new FontFamily("Segoe UI, Ebrima, Nyala, Yu Gothic UI, Microsoft YaHei UI, Malgun Gothic, Nirmala UI, Segoe UI Symbol");
+
+        const double FMin = 87.5, FMax = 108.0, Px = 9.0;           // px per 0.1 MHz
+        const double DesignW = 316, DesignH = 538;                   // inner layout size at 1x
+
+        // ---------- stations ----------
+        static readonly Station[] Ethiopia = {
+            new Station(88.6,  "Mirt Radio",       "Online · Ethiopian music",      "https://stream.zeno.fm/akmuznguawzuv", true),
+            new Station(89.4,  "Voice of Ethiopia","Online · Ethiopian music",      "https://stream.zeno.fm/hubm64kkr2zuv", true),
+            new Station(90.5,  "Jano FM",          "Online · Ethiopian music",      "https://stream.zeno.fm/1cyn1as4v68uv", true),
+            new Station(91.8,  "Tizita FM",        "Online · tizita & slow classics","https://stream.zeno.fm/55nlq5yzqlftv", true),
+            new Station(92.7,  "Taem Radio",       "Online · music",                "https://stream.zeno.fm/ffg8htkh1k0uv", true),
+            new Station(94.3,  "Ahadu Radio",      "Addis Ababa · news & talk",     "https://stream.zeno.fm/txxpndf1wwzuv", false),
+            new Station(95.6,  "YeneVibe",         "Online · Amharic music",        "https://stream.zeno.fm/5mz3qqftsnhvv", true),
+            new Station(96.4,  "OBN Radio",        "Oromia · Afaan Oromo & Amharic", "https://stream.zeno.fm/9kha8gxkpd0uv", true),
+            new Station(97.1,  "FM Addis",         "Addis Ababa · public radio",    "https://stream.zeno.fm/7tzrhrap7yzuv", false),
+            new Station(97.6,  "Tirita FM",        "Addis Ababa",                   "https://stream.zeno.fm/x751reg18zhvv", false),
+            new Station(98.1,  "Fana FM",          "Addis Ababa · news & talk",     "https://stream.zeno.fm/8hxry1bwkeruv|https://stream.zeno.fm/xbtznuru7kcvv", false) { Official = "https://embed.novastream.et/-CQXfPWORVFvNvwEfKCSuOLo" },
+            new Station(99.2,  "EthiOldies",       "Online · Ethiopian oldies",     "https://www.ethioldies.com/listen/ethioldies/radio.mp3", true),
+            new Station(100.2, "Live Sport",       "Online · Amharic football",     "https://stream.zeno.fm/bqtruhn4q98uv", true),
+            new Station(101.1, "Bisrat FM",        "Addis Ababa · talk & music",    "https://bisratfm-atunwadigital.streamguys1.com/bisratfm", false),
+            new Station(102.1, "Sheger FM",        "Addis Ababa · talk & music",    "https://stream.zeno.fm/y91n1vtbaw5tv", false),
+            new Station(104.7, "EBC Radio",        "Addis Ababa · national",        "https://stream.zeno.fm/2xguamap7yzuv", false),
+            new Station(105.9, "Mezmur",           "Online · Orthodox hymns",       "https://stream.zeno.fm/pfaho9uockwuv", true),
+            new Station(107.8, "Ethio FM",         "Addis Ababa · public radio",    "https://stream.zeno.fm/72y045deqeruv", false),
+        };
+
+        static readonly Station[] Global = {
+            new Station(88.3,  "Groove Salad",   "Ambient · downtempo",  "https://ice1.somafm.com/groovesalad-128-mp3", true),
+            new Station(90.1,  "KEXP",           "Seattle · indie",      "https://kexp.streamguys1.com/kexp160.aac", true),
+            new Station(91.7,  "Drone Zone",     "Ambient · space",      "https://ice2.somafm.com/dronezone-128-mp3", true),
+            new Station(93.5,  "Radio Paradise", "Eclectic · rock",      "https://stream.radioparadise.com/mp3-128", true),
+            new Station(95.1,  "FIP",            "Paris · jazz · world", "https://icecast.radiofrance.fr/fip-midfi.mp3", true),
+            new Station(96.9,  "Lush",           "Vocal · chill",        "https://ice2.somafm.com/lush-128-mp3", true),
+            new Station(98.5,  "FIP Jazz",       "Paris · jazz",         "https://icecast.radiofrance.fr/fipjazz-midfi.mp3", true),
+            new Station(100.3, "Secret Agent",   "Lounge · spy",         "https://ice1.somafm.com/secretagent-128-mp3", true),
+            new Station(101.9, "Paradise Mellow","Mellow · acoustic",    "https://stream.radioparadise.com/mellow-128", true),
+            new Station(103.7, "Indie Pop Rocks","Indie pop",            "https://ice2.somafm.com/indiepop-128-mp3", true),
+            new Station(105.1, "Fluid",          "Instrumental hip-hop", "https://ice4.somafm.com/fluid-128-mp3", true),
+            new Station(106.7, "Left Coast 70s", "Classic rock",         "https://ice6.somafm.com/seventies-128-mp3", true),
+        };
+
+        static readonly Country[] Pinned = { new Country("ET", "Ethiopia"), new Country("GLOBAL", "Global picks") };
+        static readonly Country[] AllCountries = new[] {
+            new Country("ER","Eritrea"), new Country("KE","Kenya"), new Country("SO","Somalia"), new Country("DJ","Djibouti"),
+            new Country("SD","Sudan"), new Country("UG","Uganda"), new Country("TZ","Tanzania"), new Country("NG","Nigeria"),
+            new Country("GH","Ghana"), new Country("ZA","South Africa"), new Country("EG","Egypt"), new Country("MA","Morocco"),
+            new Country("SN","Senegal"), new Country("US","United States"), new Country("CA","Canada"), new Country("GB","United Kingdom"),
+            new Country("IE","Ireland"), new Country("FR","France"), new Country("DE","Germany"), new Country("IT","Italy"),
+            new Country("ES","Spain"), new Country("PT","Portugal"), new Country("NL","Netherlands"), new Country("SE","Sweden"),
+            new Country("TR","Turkey"), new Country("AE","United Arab Emirates"), new Country("SA","Saudi Arabia"), new Country("IL","Israel"),
+            new Country("IN","India"), new Country("JP","Japan"), new Country("KR","South Korea"), new Country("CN","China"),
+            new Country("AU","Australia"), new Country("BR","Brazil"), new Country("MX","Mexico"), new Country("JM","Jamaica"),
+            new Country("CU","Cuba"), new Country("AR","Argentina"), new Country("CO","Colombia"),
+        }.OrderBy(c => c.Name).ToArray();
+
+        Station[] stations = Ethiopia;
+        string countryCode = "ET";
+        int index = DefaultEthiopiaIndex();
+        int urlAttempt;
+        static int DefaultEthiopiaIndex() { return Math.Max(0, Array.FindIndex(Ethiopia, x => x.Name == "Sheger FM")); }
+        int loadRequest;
+        bool playing, dragging, maximized, pickerOpen;
+        double visualFreq, targetFreq, dragStartX, dragStartFreq, volume = 0.7;
+        Rect restoreBounds;
+        readonly WinPlayer player = new WinPlayer();
+        readonly DispatcherTimer tuneDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
+        readonly string settingsPath = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MinimalRadio", "settings.txt");
+
+        Border card;
+        TextBlock freqText, bandText, nameText, genreText, statusText, countText, chipText;
+        CoreWebView2Controller web;      // hidden browser engine for stations that only stream through their official player
+        HwndSource webHost;
+        int webGen;
+        bool webFailed;
+        ShapePath chipChevron, maxIcon;
+        Ellipse liveDot;
+        Canvas dial, tickLayer;
+        readonly TranslateTransform tickShift = new TranslateTransform();
+        ShapePath playIcon;
+        Rectangle volFill;
+        Grid volTrack, picker;
+        StackPanel pickerList;
+        readonly TranslateTransform pickerShift = new TranslateTransform();
+
+        static readonly Geometry PlayGeo = Geometry.Parse("M 2,0 L 20,11 L 2,22 Z");
+        static readonly Geometry PauseGeo = Geometry.Parse("M 2,0 H 8 V 22 H 2 Z M 14,0 H 20 V 22 H 14 Z");
+        static readonly Geometry MinGeo = Geometry.Parse("M 0,3 H 6");
+        static readonly Geometry MaxGeo = Geometry.Parse("M 0.5,0.5 H 5.5 V 5.5 H 0.5 Z");
+        static readonly Geometry RestoreGeo = Geometry.Parse("M 0.5,2 H 4 V 5.5 H 0.5 Z M 2,2 V 0.5 H 5.5 V 4 H 4");
+        static readonly Geometry CloseGeo = Geometry.Parse("M 0,0 L 6,6 M 6,0 L 0,6");
+
+        public RadioWindow()
+        {
+            Title = "Radio";
+            Width = 372; Height = 612;
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.CanMinimize;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            UseLayoutRounding = true;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            FontFamily = UiFont;
+
+            LoadSettings();
+            Content = BuildUi();
+            player.Volume = volume;
+            player.AudioCategory = MediaPlayerAudioCategory.Media;
+
+            player.MediaFailed += (s, e) => Ui(() => {
+                if (!playing || stations.Length == 0) return;
+                if (urlAttempt + 1 < stations[index].Url.Split('|').Length) { urlAttempt++; StartStream(); }   // try the station's backup feed
+                else SetStatus("NO SIGNAL", false);
+            });
+            player.PlaybackSession.PlaybackStateChanged += (s, e) => Ui(() => {
+                if (!playing) return;
+                var st = player.PlaybackSession.PlaybackState;
+                if (st == MediaPlaybackState.Playing) SetStatus("LIVE", true);
+                else if (st == MediaPlaybackState.Opening || st == MediaPlaybackState.Buffering) SetStatus("TUNING", false);
+            });
+            player.CommandManager.PlayReceived += (s, e) => { e.Handled = true; Ui(() => { if (!playing) TogglePlay(); }); };
+            player.CommandManager.PauseReceived += (s, e) => { e.Handled = true; Ui(() => { if (playing) TogglePlay(); }); };
+            player.CommandManager.NextReceived += (s, e) => { e.Handled = true; Ui(() => Step(1)); };
+            player.CommandManager.PreviousReceived += (s, e) => { e.Handled = true; Ui(() => Step(-1)); };
+            player.CommandManager.NextBehavior.EnablingRule = MediaCommandEnablingRule.Always;
+            player.CommandManager.PreviousBehavior.EnablingRule = MediaCommandEnablingRule.Always;
+            tuneDelay.Tick += delegate { tuneDelay.Stop(); if (playing) StartStream(); };
+
+            CompositionTarget.Rendering += OnFrame;
+            KeyDown += OnKey;
+            Closing += delegate { SaveSettings(); StopWeb(); if (web != null) web.Close(); player.Dispose(); };
+
+            SetStatus("OFF", false);
+            bool autoplay = Array.IndexOf(Environment.GetCommandLineArgs(), "--play") > 0;
+            LoadCountry(countryCode, index, autoplay);
+        }
+
+        // ================= UI =================
+        static string Track(string s)   // letter-spacing for small caps labels (WPF has no tracking)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < s.Length; i++) { if (i > 0) sb.Append('\u200A'); sb.Append(s[i]); }
+            return sb.ToString();
+        }
+
+        static TextBlock Label(string text, Brush fg)
+        {
+            return new TextBlock { Text = Track(text), FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = fg, VerticalAlignment = VerticalAlignment.Center };
+        }
+
+        UIElement BuildUi()
+        {
+            card = new Border {
+                Background = Bg, CornerRadius = new CornerRadius(24), Margin = new Thickness(14),
+                Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Direction = 270, Opacity = 0.16 }
+            };
+            var root = new Grid { Width = DesignW, Height = DesignH, Margin = new Thickness(28, 20, 28, 26) };
+            card.Child = new Viewbox { Stretch = Stretch.Uniform, Child = root };
+            card.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+                if (e.ClickCount == 2) { ToggleMaximize(); return; }
+                if (!maximized && e.ButtonState == MouseButtonState.Pressed) try { DragMove(); } catch { }
+            };
+
+            for (int i = 0; i < 6; i++) root.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+
+            // --- header: wordmark + window controls ---
+            var header = new Grid();
+            header.Children.Add(new TextBlock { Text = "Radio", FontSize = 19, FontWeight = FontWeights.SemiBold, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 1) });
+            // window controls are three little tuning knobs, each parked at a different setting
+            var winBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, -5, 0) };
+            ShapePath ignore;
+            winBtns.Children.Add(Knob(MinGeo, -55, Ink, "Minimize", delegate { WindowState = WindowState.Minimized; }, out ignore));
+            winBtns.Children.Add(Knob(MaxGeo, 0, Ink, "Maximize", ToggleMaximize, out maxIcon));
+            winBtns.Children.Add(Knob(CloseGeo, 55, Accent, "Close", delegate { Close(); }, out ignore));
+            header.Children.Add(winBtns);
+            root.Children.Add(header);
+
+            // --- center ---
+            var center = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetRow(center, 2);
+
+            var statusRow = new Grid { Margin = new Thickness(1, 18, 0, 0) };
+            Grid.SetRow(statusRow, 1);
+            var statusLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            liveDot = new Ellipse { Width = 7, Height = 7, Fill = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            statusText = Label("OFF", Muted);
+            statusLeft.Children.Add(liveDot); statusLeft.Children.Add(statusText);
+            statusRow.Children.Add(statusLeft);
+            statusRow.Children.Add(BuildCountryChip());
+            root.Children.Add(statusRow);
+
+            var freqRow = new StackPanel { Orientation = Orientation.Horizontal };
+            freqText = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.Light, FontSize = 108, Foreground = Ink, Margin = new Thickness(-7, -20, 0, -16) };
+            System.Windows.Documents.Typography.SetNumeralAlignment(freqText, FontNumeralAlignment.Tabular);
+            freqRow.Children.Add(freqText);
+            bandText = Label("FM", Accent);
+            bandText.VerticalAlignment = VerticalAlignment.Top; bandText.Margin = new Thickness(8, 16, 0, 0);
+            freqRow.Children.Add(bandText);
+            center.Children.Add(freqRow);
+
+            nameText = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Ink, Margin = new Thickness(1, 14, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            center.Children.Add(nameText);
+            var genreRow = new Grid { Margin = new Thickness(1, 4, 0, 0) };
+            genreText = new TextBlock { FontSize = 13.5, Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 56, 0) };
+            countText = new TextBlock { FontSize = 12, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+            System.Windows.Documents.Typography.SetNumeralAlignment(countText, FontNumeralAlignment.Tabular);
+            genreRow.Children.Add(genreText); genreRow.Children.Add(countText);
+            center.Children.Add(genreRow);
+            root.Children.Add(center);
+
+            // --- dial ---
+            var dialHost = new Grid { Height = 74, Margin = new Thickness(-28, 10, -28, 12), Background = Brushes.Transparent, Cursor = Cursors.SizeWE };
+            Grid.SetRow(dialHost, 3);
+            dial = new Canvas { ClipToBounds = true };
+            var fade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            fade.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
+            fade.GradientStops.Add(new GradientStop(Colors.Black, 0.22));
+            fade.GradientStops.Add(new GradientStop(Colors.Black, 0.78));
+            fade.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+            dial.OpacityMask = fade;
+            tickLayer = new Canvas { RenderTransform = tickShift };
+            dial.Children.Add(tickLayer);
+            dialHost.Children.Add(dial);
+            dialHost.Children.Add(new Rectangle { Width = 2, Height = 46, Fill = Accent, RadiusX = 1, RadiusY = 1, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0), IsHitTestVisible = false });
+            dialHost.SizeChanged += delegate { UpdateDial(); };
+            dialHost.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+                if (stations.Length == 0) return;
+                dragging = true; dragStartX = e.GetPosition(dialHost).X; dragStartFreq = visualFreq;
+                dialHost.CaptureMouse(); e.Handled = true;
+            };
+            dialHost.MouseMove += delegate(object s, MouseEventArgs e) {
+                if (!dragging) return;
+                double f = dragStartFreq - (e.GetPosition(dialHost).X - dragStartX) / Px * 0.1;
+                visualFreq = targetFreq = Math.Max(FMin, Math.Min(FMax, f));
+                UpdateDial();
+            };
+            dialHost.MouseLeftButtonUp += delegate {
+                if (!dragging) return;
+                dragging = false; dialHost.ReleaseMouseCapture();
+                Tune(NearestStation(visualFreq));
+            };
+            dialHost.MouseWheel += delegate(object s, MouseWheelEventArgs e) { Step(e.Delta < 0 ? 1 : -1); e.Handled = true; };
+            root.Children.Add(dialHost);
+
+            // --- transport ---
+            var transport = new Grid { Margin = new Thickness(0, 4, 0, 18) };
+            Grid.SetRow(transport, 4);
+            transport.ColumnDefinitions.Add(new ColumnDefinition());
+            transport.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            transport.ColumnDefinitions.Add(new ColumnDefinition());
+            var prev = Chevron("M 9,0 L 1,9 L 9,18", delegate { Step(-1); });
+            prev.HorizontalAlignment = HorizontalAlignment.Right; prev.Margin = new Thickness(0, 0, 26, 0);
+            var next = Chevron("M 1,0 L 9,9 L 1,18", delegate { Step(1); });
+            next.HorizontalAlignment = HorizontalAlignment.Left; next.Margin = new Thickness(26, 0, 0, 0);
+            Grid.SetColumn(next, 2);
+
+            playIcon = new ShapePath { Data = PlayGeo, Fill = Bg, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
+            var playBtn = new Border { Width = 76, Height = 76, CornerRadius = new CornerRadius(38), Background = Ink, Cursor = Cursors.Hand, Child = playIcon, RenderTransformOrigin = new Point(0.5, 0.5) };
+            var scale = new ScaleTransform(1, 1);
+            playBtn.RenderTransform = scale;
+            playBtn.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(scale, 0.92); };
+            playBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(scale, 1); TogglePlay(); };
+            playBtn.MouseLeave += delegate { Pop(scale, 1); };
+            Grid.SetColumn(playBtn, 1);
+            transport.Children.Add(prev); transport.Children.Add(playBtn); transport.Children.Add(next);
+            root.Children.Add(transport);
+
+            // --- volume ---
+            volTrack = new Grid { Height = 18, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            Grid.SetRow(volTrack, 5);
+            volTrack.Children.Add(new Rectangle { Height = 2, Fill = Hairline, VerticalAlignment = VerticalAlignment.Center });
+            volFill = new Rectangle { Height = 2, Fill = Ink, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            volTrack.Children.Add(volFill);
+            volTrack.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { volTrack.CaptureMouse(); SetVolumeFrom(e.GetPosition(volTrack).X); e.Handled = true; };
+            volTrack.MouseMove += delegate(object s, MouseEventArgs e) { if (volTrack.IsMouseCaptured) SetVolumeFrom(e.GetPosition(volTrack).X); };
+            volTrack.MouseLeftButtonUp += delegate { volTrack.ReleaseMouseCapture(); SaveSettings(); };
+            volTrack.MouseWheel += delegate(object s, MouseWheelEventArgs e) { SetVolume(volume + (e.Delta > 0 ? 0.05 : -0.05)); e.Handled = true; };
+            volTrack.SizeChanged += delegate { UpdateVolume(); };
+            root.Children.Add(volTrack);
+
+            // --- country picker (overlay) ---
+            picker = BuildPicker();
+            Grid.SetRow(picker, 2); Grid.SetRowSpan(picker, 4);
+            root.Children.Add(picker);
+
+            return card;
+        }
+
+        FrameworkElement BuildCountryChip()
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            chipText = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center };
+            chipChevron = new ShapePath { Data = Geometry.Parse("M 0,0 L 4,4 L 8,0"), Stroke = Ink, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 2, 0, 0), RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new RotateTransform(0) };
+            row.Children.Add(chipText); row.Children.Add(chipChevron);
+            var chip = new Border { Child = row, Padding = new Thickness(12, 5, 11, 6), CornerRadius = new CornerRadius(15), Background = HoverFill, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, -2, 0) };
+            var hover = Frozen(Color.FromArgb(0x1C, 0, 0, 0));
+            chip.MouseEnter += delegate { chip.Background = hover; };
+            chip.MouseLeave += delegate { chip.Background = HoverFill; };
+            chip.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+            chip.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; ShowPicker(!pickerOpen); };
+            return chip;
+        }
+
+        Grid BuildPicker()
+        {
+            var g = new Grid { Background = Bg, Visibility = Visibility.Collapsed, RenderTransform = pickerShift, Margin = new Thickness(-28, 14, -28, -2) };
+            var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Padding = new Thickness(28, 0, 28, 20) };
+            pickerList = new StackPanel();
+            scroll.Content = pickerList;
+            g.Children.Add(scroll);
+            g.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+            return g;
+        }
+
+        void RebuildPickerList()
+        {
+            pickerList.Children.Clear();
+            var h1 = Label("FEATURED", Muted); h1.Margin = new Thickness(0, 4, 0, 6);
+            pickerList.Children.Add(h1);
+            pickerList.Children.Add(CountryRow(Pinned[0], Ethiopia.Length + " stations · Addis Ababa & online"));
+            pickerList.Children.Add(CountryRow(Pinned[1], "Hand-picked from around the world"));
+            var h2 = Label("ALL COUNTRIES", Muted); h2.Margin = new Thickness(0, 22, 0, 6);
+            pickerList.Children.Add(h2);
+            foreach (var c in AllCountries) pickerList.Children.Add(CountryRow(c, null));
+        }
+
+        FrameworkElement CountryRow(Country c, string sub)
+        {
+            bool selected = c.Code == countryCode;
+            var grid = new Grid { Margin = new Thickness(0, sub != null ? 10 : 9, 0, sub != null ? 10 : 9) };
+            var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            texts.Children.Add(new TextBlock { Text = c.Name, FontSize = sub != null ? 19 : 16, FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Ink });
+            if (sub != null) texts.Children.Add(new TextBlock { Text = sub, FontSize = 12.5, Foreground = Muted, Margin = new Thickness(0, 2, 0, 0) });
+            grid.Children.Add(texts);
+            if (selected)
+                grid.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = Accent, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+            else if (c.Code.Length == 2)
+                grid.Children.Add(new TextBlock { Text = Track(c.Code), FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+
+            var row = new Border { Child = grid, Background = Brushes.Transparent, Cursor = Cursors.Hand, BorderBrush = Hairline, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 2, 0) };
+            row.MouseEnter += delegate { row.Background = HoverFill; };
+            row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+            row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; ShowPicker(false); if (c.Code != countryCode) LoadCountry(c.Code, -1, false); };
+            return row;
+        }
+
+        void ShowPicker(bool open)
+        {
+            pickerOpen = open;
+            ((RotateTransform)chipChevron.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(open ? 180 : 0, TimeSpan.FromMilliseconds(180)));
+            if (open)
+            {
+                RebuildPickerList();
+                picker.Visibility = Visibility.Visible;
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                picker.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+                pickerShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            }
+            else
+            {
+                var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(120));
+                a.Completed += delegate { if (!pickerOpen) picker.Visibility = Visibility.Collapsed; };
+                picker.BeginAnimation(OpacityProperty, a);
+            }
+        }
+
+        // A tiny tuning knob: outlined with an indicator tick at rest; on hover it turns a quarter,
+        // fills in (orange for close) and shows what it does.
+        FrameworkElement Knob(Geometry glyphGeo, double restAngle, Brush hoverFill, string tip, Action onClick, out ShapePath glyph)
+        {
+            const double D = 16;
+            var rotate = new RotateTransform(restAngle);
+            var scale = new ScaleTransform(1, 1);
+            var tg = new TransformGroup(); tg.Children.Add(scale); tg.Children.Add(rotate);
+
+            var ring = new Ellipse { Width = D, Height = D, Stroke = Muted, StrokeThickness = 1.2, Fill = Brushes.Transparent };
+            var face = new Ellipse { Width = D, Height = D, Fill = hoverFill, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(0.4, 0.4) };
+            var tick = new Rectangle { Width = 1.4, Height = 5, RadiusX = 0.7, RadiusY = 0.7, Fill = Ink, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2.5, 0, 0) };
+            var knob = new Grid { Width = D, Height = D, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = tg };
+            knob.Children.Add(face); knob.Children.Add(ring); knob.Children.Add(tick);
+
+            var g = new ShapePath { Data = glyphGeo, Stroke = Bg, StrokeThickness = 1.3, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0, IsHitTestVisible = false };
+            glyph = g;
+
+            var hit = new Grid { Width = 26, Height = 30, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tip };
+            hit.Children.Add(knob); hit.Children.Add(g);
+
+            Action<bool> hover = on => {
+                var spring = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.6 };
+                rotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(on ? restAngle + 90 : restAngle, TimeSpan.FromMilliseconds(on ? 380 : 260)) { EasingFunction = spring });
+                var faceScale = (ScaleTransform)face.RenderTransform;
+                var grow = new DoubleAnimation(on ? 1 : 0.4, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                faceScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+                faceScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+                face.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(180)));
+                tick.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 1, TimeSpan.FromMilliseconds(140)));
+                g.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(on ? 220 : 100)) { BeginTime = TimeSpan.FromMilliseconds(on ? 90 : 0) });
+                ring.Stroke = on ? hoverFill : Muted;
+            };
+            hit.MouseEnter += delegate { hover(true); };
+            hit.MouseLeave += delegate { hover(false); Pop(scale, 1); };
+            hit.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(scale, 0.82); };
+            hit.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(scale, 1); hover(false); onClick(); };
+            return hit;
+        }
+
+        FrameworkElement Chevron(string geo, Action onClick)
+        {
+            var p = new ShapePath { Data = Geometry.Parse(geo), Stroke = Ink, StrokeThickness = 1.8, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var b = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = p, VerticalAlignment = VerticalAlignment.Center };
+            b.MouseEnter += delegate { b.Background = HoverFill; };
+            b.MouseLeave += delegate { b.Background = Brushes.Transparent; };
+            b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+            b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; onClick(); };
+            return b;
+        }
+
+        static void Pop(ScaleTransform t, double to)
+        {
+            var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            t.BeginAnimation(ScaleTransform.ScaleXProperty, a);
+            t.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+        }
+
+        void DrawTicks()
+        {
+            tickLayer.Children.Clear();
+            int steps = (int)Math.Round((FMax - FMin) * 10);
+            for (int i = 0; i <= steps; i++)
+            {
+                int tenth = (int)Math.Round(FMin * 10) + i;
+                bool whole = tenth % 10 == 0, half = tenth % 10 == 5;
+                double h = whole ? 24 : half ? 15 : 8;
+                var r = new Rectangle { Width = 1, Height = h, Fill = whole ? Ink : Muted, Opacity = whole ? 0.85 : 0.55 };
+                Canvas.SetLeft(r, i * Px); Canvas.SetTop(r, 10);
+                tickLayer.Children.Add(r);
+                if (whole && (tenth / 10) % 2 == 0)
+                {
+                    var t = new TextBlock { Text = (tenth / 10).ToString(), FontSize = 10, Foreground = Muted, Width = 30, TextAlignment = TextAlignment.Center };
+                    Canvas.SetLeft(t, i * Px - 15); Canvas.SetTop(t, 40);
+                    tickLayer.Children.Add(t);
+                }
+            }
+            foreach (var s in stations)
+            {
+                var d = new Ellipse { Width = 5, Height = 5, Fill = Ink };
+                Canvas.SetLeft(d, (s.Freq - FMin) / 0.1 * Px - 2); Canvas.SetTop(d, 60);
+                tickLayer.Children.Add(d);
+            }
+        }
+
+        // ================= window =================
+        void ToggleMaximize()
+        {
+            if (!maximized)
+            {
+                restoreBounds = new Rect(Left, Top, Width, Height);
+                var handle = new WindowInteropHelper(this).Handle;
+                var wa = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+                var src = PresentationSource.FromVisual(this);
+                var m = src != null ? src.CompositionTarget.TransformFromDevice : Matrix.Identity;
+                var tl = m.Transform(new Point(wa.Left, wa.Top));
+                var br = m.Transform(new Point(wa.Right, wa.Bottom));
+                Left = tl.X; Top = tl.Y; Width = br.X - tl.X; Height = br.Y - tl.Y;
+                card.Margin = new Thickness(0); card.CornerRadius = new CornerRadius(0); card.Effect = null;
+                maxIcon.Data = RestoreGeo;
+            }
+            else
+            {
+                Left = restoreBounds.Left; Top = restoreBounds.Top; Width = restoreBounds.Width; Height = restoreBounds.Height;
+                card.Margin = new Thickness(14); card.CornerRadius = new CornerRadius(24);
+                card.Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Direction = 270, Opacity = 0.16 };
+                maxIcon.Data = MaxGeo;
+            }
+            maximized = !maximized;
+        }
+
+        // ================= stations & countries =================
+        void LoadCountry(string code, int startIndex, bool autoplay)
+        {
+            countryCode = code;
+            chipText.Text = CountryName(code);
+            int req = ++loadRequest;
+            if (code == "ET" || code == "GLOBAL")
+            {
+                SetStations(code == "ET" ? Ethiopia : Global, startIndex < 0 ? (code == "ET" ? DefaultEthiopiaIndex() : 0) : startIndex, autoplay);
+                return;
+            }
+            SetStations(new Station[0], 0, false);
+            nameText.Text = "Finding stations…"; genreText.Text = CountryName(code); countText.Text = "";
+            ThreadPool.QueueUserWorkItem(delegate {
+                List<Station> list = null;
+                try { list = FetchStations(code); } catch { }
+                Ui(() => {
+                    if (req != loadRequest) return;
+                    if (list == null || list.Count == 0)
+                    {
+                        nameText.Text = "No stations found";
+                        genreText.Text = list == null ? "Check your connection" : "Try another country";
+                        return;
+                    }
+                    SetStations(list.ToArray(), startIndex < 0 ? 0 : startIndex, autoplay);
+                });
+            });
+        }
+
+        void SetStations(Station[] list, int start, bool autoplay)
+        {
+            bool wasPlaying = playing;
+            stations = list;
+            index = list.Length == 0 ? 0 : Math.Max(0, Math.Min(list.Length - 1, start));
+            DrawTicks();
+            if (list.Length == 0) { if (playing) TogglePlay(); return; }
+            targetFreq = stations[index].Freq;
+            if (visualFreq == 0) visualFreq = targetFreq;
+            ShowStation(true);
+            SaveSettings();
+            urlAttempt = 0; webFailed = false;
+            if (wasPlaying) { player.Pause(); SetStatus("TUNING", false); tuneDelay.Stop(); tuneDelay.Start(); }
+            else if (autoplay) TogglePlay();
+        }
+
+        static string CountryName(string code)
+        {
+            foreach (var c in Pinned) if (c.Code == code) return c.Name;
+            foreach (var c in AllCountries) if (c.Code == code) return c.Name;
+            return code;
+        }
+
+        static List<Station> FetchStations(string code)
+        {
+            string json = null;
+            foreach (var host in new[] { "de2", "fi1", "de1", "at1" })
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create("https://" + host + ".api.radio-browser.info/json/stations/search?countrycode=" + code + "&hidebroken=true&order=clickcount&reverse=true&limit=80");
+                    req.UserAgent = "MinimalRadio/1.0";
+                    req.Timeout = 9000;
+                    using (var resp = req.GetResponse())
+                    using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) json = r.ReadToEnd();
+                    break;
+                }
+                catch { }
+            }
+            if (json == null) return null;
+
+            var arr = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json) as object[];
+            var result = new List<Station>();
+            var seen = new HashSet<string>();
+            if (arr == null) return result;
+            foreach (var o in arr)
+            {
+                var d = o as Dictionary<string, object>;
+                if (d == null) continue;
+                string codec = (Get(d, "codec")).ToUpperInvariant();
+                if (codec != "MP3" && !codec.StartsWith("AAC")) continue;
+                string url = Get(d, "url_resolved");
+                if (url.Length == 0 || url.EndsWith(".m3u8")) continue;
+                string name = string.Join(" ", Get(d, "name").Split(new[] { ' ', '\t', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries));
+                if (name.Length == 0 || !seen.Add(name.ToLowerInvariant())) continue;
+                if (name.Length > 28) name = name.Substring(0, 27).TrimEnd() + "…";
+                var tags = Get(d, "tags").Split(',').Select(t => t.Trim()).Where(t => t.Length > 1 && t.Length < 18).Take(2).ToArray();
+                string place = Get(d, "state");
+                string genre = (place.Length > 0 && place.Length < 20 ? place : CountryName(code));
+                if (tags.Length > 0) genre += " · " + string.Join(" · ", tags);
+                result.Add(new Station(0, name, genre, url, true));
+                if (result.Count >= 24) break;
+            }
+            // spread across the dial
+            for (int i = 0; i < result.Count; i++)
+                result[i].Freq = result.Count == 1 ? 98.0 : Math.Round(88.1 + i * (19.6 / (result.Count - 1)), 1);
+            return result;
+        }
+
+        static string Get(Dictionary<string, object> d, string k)
+        {
+            object v;
+            return d.TryGetValue(k, out v) && v != null ? v.ToString().Trim() : "";
+        }
+
+        // ================= behaviour =================
+        void OnFrame(object sender, EventArgs e)
+        {
+            if (dragging || stations.Length == 0) return;
+            double diff = targetFreq - visualFreq;
+            if (Math.Abs(diff) < 0.0005) { if (visualFreq != targetFreq) { visualFreq = targetFreq; UpdateDial(); } return; }
+            visualFreq += diff * 0.16;
+            UpdateDial();
+        }
+
+        void UpdateDial()
+        {
+            if (dial == null) return;
+            tickShift.X = dial.ActualWidth / 2 - (visualFreq - FMin) / 0.1 * Px;
+            freqText.Text = stations.Length == 0 ? "—" : visualFreq.ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        int NearestStation(double f)
+        {
+            int best = 0;
+            for (int i = 1; i < stations.Length; i++)
+                if (Math.Abs(stations[i].Freq - f) < Math.Abs(stations[best].Freq - f)) best = i;
+            return best;
+        }
+
+        void Step(int dir) { if (stations.Length > 0) Tune((index + dir + stations.Length) % stations.Length); }
+
+        void Tune(int i)
+        {
+            if (stations.Length == 0) return;
+            urlAttempt = 0; webFailed = false;
+            bool changed = i != index;
+            index = i;
+            targetFreq = stations[i].Freq;
+            ShowStation(changed);
+            SaveSettings();
+            if (playing && changed)
+            {
+                player.Pause();
+                SetStatus("TUNING", false);
+                tuneDelay.Stop(); tuneDelay.Start();
+            }
+        }
+
+        void ShowStation(bool animate)
+        {
+            var s = stations[index];
+            nameText.Text = s.Name;
+            genreText.Text = s.Genre;
+            bandText.Text = Track(s.Web ? "WEB" : "FM");
+            countText.Text = (index + 1).ToString("00") + " / " + stations.Length.ToString("00");
+            if (animate)
+            {
+                var a = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(260));
+                nameText.BeginAnimation(OpacityProperty, a);
+                genreText.BeginAnimation(OpacityProperty, a);
+            }
+        }
+
+        void TogglePlay()
+        {
+            if (!playing && stations.Length == 0) return;
+            urlAttempt = 0; webFailed = false;
+            playing = !playing;
+            Log("TogglePlay -> " + playing + "\n" + Environment.StackTrace);
+            playIcon.Data = playing ? PauseGeo : PlayGeo;
+            playIcon.Margin = new Thickness(playing ? 0 : 3, 0, 0, 0);
+            if (playing) StartStream();
+            else { tuneDelay.Stop(); player.Pause(); player.Source = null; StopWeb(); SetStatus("OFF", false); }
+        }
+
+        void StartStream()
+        {
+            StopWeb();
+            SetStatus("TUNING", false);
+            var s = stations[index];
+            if (s.Official != null && !webFailed) { player.Pause(); player.Source = null; StartWeb(s); return; }
+            var urls = s.Url.Split('|');
+            var item = new MediaPlaybackItem(MediaSource.CreateFromUri(new Uri(urls[Math.Min(urlAttempt, urls.Length - 1)])));
+            var props = item.GetDisplayProperties();
+            props.Type = Windows.Media.MediaPlaybackType.Music;
+            props.MusicProperties.Title = s.Name;
+            props.MusicProperties.Artist = (s.Web ? "" : s.Freq.ToString("0.0", CultureInfo.InvariantCulture) + " FM · ") + s.Genre;
+            item.ApplyDisplayProperties(props);
+            player.Volume = volume;
+            player.Source = item;
+            player.Play();
+        }
+
+        void Ui(Action a) { Dispatcher.BeginInvoke(a); }
+
+        static readonly bool Debug = Array.IndexOf(Environment.GetCommandLineArgs(), "--debug") > 0;
+        static void Log(string m)
+        {
+            if (!Debug) return;
+            try { File.AppendAllText(IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MinimalRadio", "debug.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + m + Environment.NewLine); } catch { }
+        }
+
+        // ---- official web players (e.g. Fana), played by a hidden WebView2 inside the app ----
+        async Task EnsureWeb()
+        {
+            if (web != null) return;
+            string data = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MinimalRadio", "webview");
+            var env = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
+            // an off-screen host window that is never shown
+            webHost = new HwndSource(new HwndSourceParameters("RadioWebHost") { Width = 480, Height = 320, WindowStyle = unchecked((int)0x80000000) });
+            web = await env.CreateCoreWebView2ControllerAsync(webHost.Handle);
+            web.IsVisible = true;   // "visible" inside a window nobody can see, so the page never throttles playback
+            web.CoreWebView2.Settings.AreDevToolsEnabled = false;
+        }
+
+        string WebScript()
+        {
+            return "(function(){var v=document.querySelector('video,audio');if(!v)return 'none';v.muted=false;v.volume=" +
+                   volume.ToString("0.00", CultureInfo.InvariantCulture) +
+                   ";if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});return 'starting';}" +
+                   "return (v.currentTime>0&&v.readyState>2)?'playing':'buffering';})()";
+        }
+
+        async void StartWeb(Station s)
+        {
+            int gen = ++webGen;
+            bool everPlayed = false;
+            try
+            {
+                await EnsureWeb();
+                if (gen != webGen) return;
+                web.CoreWebView2.Navigate(s.Official);
+                DateTime started = DateTime.Now, lastGood = DateTime.Now;
+                while (gen == webGen)
+                {
+                    await Task.Delay(everPlayed ? 2000 : 500);
+                    if (gen != webGen) return;
+                    string r = await web.CoreWebView2.ExecuteScriptAsync(WebScript());
+                    Log("web: " + r + "  url=" + web.CoreWebView2.Source);
+                    if (gen != webGen) return;
+                    if (r == "\"playing\"") { everPlayed = true; lastGood = DateTime.Now; SetStatus("LIVE", true); }
+                    else if (everPlayed) { SetStatus("TUNING", false); if ((DateTime.Now - lastGood).TotalSeconds > 30) break; }
+                    else if ((DateTime.Now - started).TotalSeconds > 25) break;
+                }
+            }
+            catch (Exception ex) { Log("web error: " + ex); }
+            Log("web loop ended gen=" + gen + "/" + webGen + " playing=" + playing);
+            if (gen != webGen || !playing) return;
+            // official player didn't come up: fall back to the station's direct feeds
+            webFailed = true; urlAttempt = 0;
+            StartStream();
+        }
+
+        void StopWeb()
+        {
+            webGen++;
+            if (web == null) return;
+            try { web.CoreWebView2.Navigate("about:blank"); } catch { }
+        }
+
+        void SetStatus(string text, bool live)
+        {
+            Log("status " + text);
+            statusText.Text = Track(text);
+            statusText.Foreground = live ? Ink : Muted;
+            liveDot.Fill = live ? Accent : (text == "TUNING" ? Ink : Muted);
+            if (live || text == "TUNING")
+            {
+                var a = new DoubleAnimation(1.0, 0.2, TimeSpan.FromMilliseconds(live ? 900 : 380)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
+                liveDot.BeginAnimation(OpacityProperty, a);
+            }
+            else { liveDot.BeginAnimation(OpacityProperty, null); liveDot.Opacity = 1; }
+        }
+
+        void SetVolumeFrom(double x) { if (volTrack.ActualWidth > 0) SetVolume(x / volTrack.ActualWidth); }
+
+        void SetVolume(double v)
+        {
+            volume = Math.Max(0, Math.Min(1, v));
+            player.Volume = volume;
+            if (web != null) { try { web.CoreWebView2.ExecuteScriptAsync("(function(){var v=document.querySelector('video,audio');if(v)v.volume=" + volume.ToString("0.00", CultureInfo.InvariantCulture) + ";})()"); } catch { } }
+            UpdateVolume();
+        }
+
+        void UpdateVolume() { if (volTrack != null) volFill.Width = volTrack.ActualWidth * volume; }
+
+        void OnKey(object sender, KeyEventArgs e)
+        {
+            switch (e.Key)
+            {
+                case Key.Space: case Key.Enter: if (!pickerOpen) TogglePlay(); break;
+                case Key.Left: Step(-1); break;
+                case Key.Right: Step(1); break;
+                case Key.Up: if (pickerOpen) return; SetVolume(volume + 0.05); SaveSettings(); break;
+                case Key.Down: if (pickerOpen) return; SetVolume(volume - 0.05); SaveSettings(); break;
+                case Key.C: ShowPicker(!pickerOpen); break;
+                case Key.F11: ToggleMaximize(); break;
+                case Key.Escape: if (pickerOpen) ShowPicker(false); else if (maximized) ToggleMaximize(); else WindowState = WindowState.Minimized; break;
+                default: return;
+            }
+            e.Handled = true;
+        }
+
+        void LoadSettings()
+        {
+            try
+            {
+                var parts = File.ReadAllText(settingsPath).Split('|');
+                if (parts.Length >= 3)
+                {
+                    countryCode = parts[0];
+                    index = int.Parse(parts[1], CultureInfo.InvariantCulture);
+                    volume = Math.Max(0, Math.Min(1, double.Parse(parts[2], CultureInfo.InvariantCulture)));
+                }
+                // older settings files (index|volume) are ignored: start on Ethiopia
+            }
+            catch { }
+        }
+
+        void SaveSettings()
+        {
+            try
+            {
+                Directory.CreateDirectory(IOPath.GetDirectoryName(settingsPath));
+                File.WriteAllText(settingsPath, countryCode + "|" + index.ToString(CultureInfo.InvariantCulture) + "|" + volume.ToString(CultureInfo.InvariantCulture));
+            }
+            catch { }
+        }
+    }
+}
