@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -62,6 +62,8 @@ namespace MinimalRadio
         static readonly Brush Ink = Frozen(InkC), Muted = Frozen(MutedC), Accent = Frozen(AccentC), Bg = Frozen(BgC);
         static readonly Brush Hairline = Frozen(Color.FromArgb(0x26, MutedC.R, MutedC.G, MutedC.B));
         static readonly Brush HoverFill = Frozen(Color.FromArgb(0x10, 0, 0, 0));
+        static readonly Brush Backdrop = Frozen(Color.FromRgb(0xE7, 0xE4, 0xDE));      // full-screen stage behind the card
+        static readonly Brush AmbientInk = Frozen(Color.FromRgb(0xDC, 0xD8, 0xD1));    // giant frequency on that stage
         static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
         // Static Segoe UI faces (real Light / Semilight / Semibold files) + fallbacks for Ethiopic, CJK, Indic, Arabic
@@ -130,11 +132,24 @@ namespace MinimalRadio
         bool playing, dragging, maximized, pickerOpen;
         double visualFreq, targetFreq, dragStartX, dragStartFreq, volume = 0.7;
         Rect restoreBounds;
+        // mini player: a tiny always-on-top pill
+        bool mini;
+        Rect miniRestore;
+        double miniLeft = double.NaN, miniTop;
+        Border pill;
+        TextBlock miniName, miniFreq;
+        Ellipse miniDot;
+        ShapePath miniPlay;
+        static readonly Geometry MiniGeo = Geometry.Parse("M 0.5,2 H 6.5 V 5 H 0.5 Z");
         readonly WinPlayer player = new WinPlayer();
         readonly DispatcherTimer tuneDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
         readonly string settingsPath = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MinimalRadio", "settings.txt");
 
         Border card;
+        Grid stage;
+        Viewbox ambient;
+        TextBlock ambientFreq;
+        readonly ScaleTransform cardScale = new ScaleTransform(1, 1);
         TextBlock freqText, bandText, nameText, genreText, statusText, countText, chipText;
         CoreWebView2Controller web;      // hidden browser engine for stations that only stream through their official player
         HwndSource webHost;
@@ -200,6 +215,11 @@ namespace MinimalRadio
 
             SetStatus("OFF", false);
             bool autoplay = Array.IndexOf(Environment.GetCommandLineArgs(), "--play") > 0;
+            ContentRendered += delegate {
+                var args = Environment.GetCommandLineArgs();
+                if (Array.IndexOf(args, "--mini") > 0) ToggleMini();
+                else if (Array.IndexOf(args, "--max") > 0) ToggleMaximize();
+            };
             LoadCountry(countryCode, index, autoplay);
         }
 
@@ -220,6 +240,7 @@ namespace MinimalRadio
         {
             card = new Border {
                 Background = Bg, CornerRadius = new CornerRadius(24), Margin = new Thickness(14),
+                Width = 344, Height = 584, LayoutTransform = cardScale,
                 Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Direction = 270, Opacity = 0.16 }
             };
             var root = new Grid { Width = DesignW, Height = DesignH, Margin = new Thickness(28, 20, 28, 26) };
@@ -237,9 +258,10 @@ namespace MinimalRadio
             // window controls are three little tuning knobs, each parked at a different setting
             var winBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, -5, 0) };
             ShapePath ignore;
-            winBtns.Children.Add(Knob(MinGeo, -55, Ink, "Minimize", delegate { WindowState = WindowState.Minimized; }, out ignore));
+            winBtns.Children.Add(Knob(MiniGeo, -90, Ink, "Mini player (M)", ToggleMini, out ignore));
+            winBtns.Children.Add(Knob(MinGeo, -45, Ink, "Minimize", delegate { WindowState = WindowState.Minimized; }, out ignore));
             winBtns.Children.Add(Knob(MaxGeo, 0, Ink, "Maximize", ToggleMaximize, out maxIcon));
-            winBtns.Children.Add(Knob(CloseGeo, 55, Accent, "Close", delegate { Close(); }, out ignore));
+            winBtns.Children.Add(Knob(CloseGeo, 45, Accent, "Close", delegate { Close(); }, out ignore));
             header.Children.Add(winBtns);
             root.Children.Add(header);
 
@@ -351,7 +373,19 @@ namespace MinimalRadio
             Grid.SetRow(picker, 2); Grid.SetRowSpan(picker, 4);
             root.Children.Add(picker);
 
-            return card;
+            // full-screen stage: when maximized the card keeps floating, centred, with the frequency huge and faint behind it
+            ambientFreq = new TextBlock { FontSize = 200, FontWeight = FontWeights.Light, Foreground = AmbientInk, Text = freqText.Text };
+            System.Windows.Documents.Typography.SetNumeralAlignment(ambientFreq, FontNumeralAlignment.Tabular);
+            ambient = new Viewbox { Stretch = Stretch.Uniform, Child = ambientFreq, Margin = new Thickness(60), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            stage = new Grid { Background = Brushes.Transparent };
+            stage.Children.Add(ambient);
+            stage.Children.Add(card);
+            pill = BuildPill();
+            stage.Children.Add(pill);
+            stage.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+                if (maximized && e.ClickCount == 2 && e.OriginalSource == stage) ToggleMaximize();
+            };
+            return stage;
         }
 
         FrameworkElement BuildCountryChip()
@@ -485,6 +519,98 @@ namespace MinimalRadio
             return b;
         }
 
+        FrameworkElement SmallBtn(Geometry geo, bool filled, double size, Action onClick, out ShapePath glyph)
+        {
+            var p = new ShapePath { Data = geo, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Stretch = Stretch.Uniform };
+            if (filled) { p.Fill = Bg; p.Width = size * 0.34; p.Height = size * 0.34; }
+            else { p.Stroke = Ink; p.StrokeThickness = 1.6; p.StrokeStartLineCap = PenLineCap.Round; p.StrokeEndLineCap = PenLineCap.Round; p.StrokeLineJoin = PenLineJoin.Round; p.Width = size * 0.26; p.Height = size * 0.34; }
+            var b = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = filled ? Ink : Brushes.Transparent, Cursor = Cursors.Hand, Child = p, VerticalAlignment = VerticalAlignment.Center };
+            var sc = new ScaleTransform(1, 1); b.RenderTransformOrigin = new Point(0.5, 0.5); b.RenderTransform = sc;
+            if (!filled) { b.MouseEnter += delegate { b.Background = HoverFill; }; b.MouseLeave += delegate { b.Background = Brushes.Transparent; Pop(sc, 1); }; }
+            else b.MouseLeave += delegate { Pop(sc, 1); };
+            b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(sc, 0.86); };
+            b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Pop(sc, 1); onClick(); };
+            glyph = p;
+            return b;
+        }
+
+        // The mini player: dot · station · frequency · ‹ ▶ › · expand
+        Border BuildPill()
+        {
+            var g = new Grid { Margin = new Thickness(18, 0, 8, 0) };
+            foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto })
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            miniDot = new Ellipse { Width = 7, Height = 7, Fill = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 11, 0) };
+            g.Children.Add(miniDot);
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 1) };
+            miniName = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis };
+            miniFreq = new TextBlock { FontSize = 10.5, Foreground = Muted, Margin = new Thickness(0, 1, 0, 0) };
+            System.Windows.Documents.Typography.SetNumeralAlignment(miniFreq, FontNumeralAlignment.Tabular);
+            text.Children.Add(miniName); text.Children.Add(miniFreq);
+            Grid.SetColumn(text, 1); g.Children.Add(text);
+            ShapePath ig;
+            var prev = SmallBtn(Geometry.Parse("M 6,0 L 0,6 L 6,12"), false, 30, () => Step(-1), out ig); Grid.SetColumn(prev, 2); g.Children.Add(prev);
+            var play = SmallBtn(PlayGeo, true, 36, TogglePlay, out miniPlay); Grid.SetColumn(play, 3); g.Children.Add(play);
+            ((FrameworkElement)play).Margin = new Thickness(2, 0, 2, 0);
+            var next = SmallBtn(Geometry.Parse("M 0,0 L 6,6 L 0,12"), false, 30, () => Step(1), out ig); Grid.SetColumn(next, 4); g.Children.Add(next);
+            var expand = SmallBtn(Geometry.Parse("M 0,4 V 0 H 4 M 8,4 V 8 H 4 M 0,0 L 3,3 M 8,8 L 5,5"), false, 30, ToggleMini, out ig);
+            ((FrameworkElement)expand).ToolTip = "Full radio (M)"; ((FrameworkElement)expand).Margin = new Thickness(4, 0, 0, 0);
+            Grid.SetColumn(expand, 5); g.Children.Add(expand);
+
+            var b = new Border { Width = 300, Height = 58, CornerRadius = new CornerRadius(29), Background = Bg, Margin = new Thickness(14), Child = g,
+                Visibility = Visibility.Collapsed, Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 5, Direction = 270, Opacity = 0.2 } };
+            b.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+                if (e.ClickCount == 2) { ToggleMini(); return; }
+                try { DragMove(); } catch { }
+                miniLeft = Left; miniTop = Top;
+            };
+            return b;
+        }
+
+        void ToggleMini()
+        {
+            if (!mini)
+            {
+                if (pickerOpen) ShowPicker(false);
+                if (maximized) ToggleMaximize();
+                miniRestore = new Rect(Left, Top, Width, Height);
+                card.Visibility = Visibility.Collapsed; pill.Visibility = Visibility.Visible;
+                Width = 328; Height = 86;
+                if (double.IsNaN(miniLeft))
+                {
+                    // first time: bottom-right corner of the screen
+                    var wa = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+                    var src = PresentationSource.FromVisual(this);
+                    var m = src != null ? src.CompositionTarget.TransformFromDevice : Matrix.Identity;
+                    var br = m.Transform(new Point(wa.Right, wa.Bottom));
+                    miniLeft = br.X - Width - 10; miniTop = br.Y - Height - 10;
+                }
+                Left = miniLeft; Top = miniTop;
+                Topmost = true;
+                SyncMini();
+            }
+            else
+            {
+                miniLeft = Left; miniTop = Top;
+                Topmost = false;
+                pill.Visibility = Visibility.Collapsed; card.Visibility = Visibility.Visible;
+                Left = miniRestore.Left; Top = miniRestore.Top; Width = miniRestore.Width; Height = miniRestore.Height;
+            }
+            mini = !mini;
+        }
+
+        // mirror the big player's state onto the pill
+        void SyncMini()
+        {
+            if (miniName.Text != nameText.Text) miniName.Text = nameText.Text;
+            string f = bandText.Text.Replace("\u200A", "").Trim() == "WEB" ? "Web radio" : freqText.Text + " FM";
+            f += " · " + chipText.Text.Replace("\u200A", "");
+            if (miniFreq.Text != f) miniFreq.Text = f;
+            if (miniPlay.Data != playIcon.Data) { miniPlay.Data = playIcon.Data; miniPlay.Margin = new Thickness(playIcon.Data == PlayGeo ? 2 : 0, 0, 0, 0); }
+            if (miniDot.Fill != liveDot.Fill) miniDot.Fill = liveDot.Fill;
+            if (miniDot.Opacity != liveDot.Opacity) miniDot.Opacity = liveDot.Opacity;
+        }
+
         static void Pop(ScaleTransform t, double to)
         {
             var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
@@ -532,13 +658,23 @@ namespace MinimalRadio
                 var tl = m.Transform(new Point(wa.Left, wa.Top));
                 var br = m.Transform(new Point(wa.Right, wa.Bottom));
                 Left = tl.X; Top = tl.Y; Width = br.X - tl.X; Height = br.Y - tl.Y;
-                card.Margin = new Thickness(0); card.CornerRadius = new CornerRadius(0); card.Effect = null;
+                // keep the floating card; grow it a little with the screen, but never blow it up
+                double k = Math.Max(1.0, Math.Min(1.6, (Height * 0.78) / 584));
+                cardScale.ScaleX = cardScale.ScaleY = k;
+                card.Margin = new Thickness(0);
+                card.Effect = new DropShadowEffect { BlurRadius = 60, ShadowDepth = 14, Direction = 270, Opacity = 0.18 };
+                stage.Background = Backdrop;
+                ambientFreq.Text = freqText.Text;
+                ambient.Visibility = Visibility.Visible;
                 maxIcon.Data = RestoreGeo;
             }
             else
             {
                 Left = restoreBounds.Left; Top = restoreBounds.Top; Width = restoreBounds.Width; Height = restoreBounds.Height;
-                card.Margin = new Thickness(14); card.CornerRadius = new CornerRadius(24);
+                cardScale.ScaleX = cardScale.ScaleY = 1;
+                stage.Background = Brushes.Transparent;
+                ambient.Visibility = Visibility.Collapsed;
+                card.Margin = new Thickness(14);
                 card.Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Direction = 270, Opacity = 0.16 };
                 maxIcon.Data = MaxGeo;
             }
@@ -652,6 +788,7 @@ namespace MinimalRadio
         // ================= behaviour =================
         void OnFrame(object sender, EventArgs e)
         {
+            if (mini) SyncMini();
             if (dragging || stations.Length == 0) return;
             double diff = targetFreq - visualFreq;
             if (Math.Abs(diff) < 0.0005) { if (visualFreq != targetFreq) { visualFreq = targetFreq; UpdateDial(); } return; }
@@ -664,6 +801,7 @@ namespace MinimalRadio
             if (dial == null) return;
             tickShift.X = dial.ActualWidth / 2 - (visualFreq - FMin) / 0.1 * Px;
             freqText.Text = stations.Length == 0 ? "—" : visualFreq.ToString("0.0", CultureInfo.InvariantCulture);
+            if (maximized && ambientFreq.Text != freqText.Text) ambientFreq.Text = freqText.Text;
         }
 
         int NearestStation(double f)
@@ -841,8 +979,9 @@ namespace MinimalRadio
                 case Key.Up: if (pickerOpen) return; SetVolume(volume + 0.05); SaveSettings(); break;
                 case Key.Down: if (pickerOpen) return; SetVolume(volume - 0.05); SaveSettings(); break;
                 case Key.C: ShowPicker(!pickerOpen); break;
-                case Key.F11: ToggleMaximize(); break;
-                case Key.Escape: if (pickerOpen) ShowPicker(false); else if (maximized) ToggleMaximize(); else WindowState = WindowState.Minimized; break;
+                case Key.F11: if (!mini) ToggleMaximize(); break;
+                case Key.M: ToggleMini(); break;
+                case Key.Escape: if (pickerOpen) ShowPicker(false); else if (mini) ToggleMini(); else if (maximized) ToggleMaximize(); else WindowState = WindowState.Minimized; break;
                 default: return;
             }
             e.Handled = true;

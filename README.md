@@ -4,13 +4,17 @@ A super-minimal internet radio for Windows, with a focus on Ethiopian stations.
 
 <img src="docs/screenshot.png" width="320" alt="Radio app showing Fana FM 98.1">
 
+<img src="docs/mini.png" width="320" alt="Mini player">
+
 ## Features
 
 - **Tuning dial.** Drag it, scroll over it, or use ← →. The frequency glides as you tune.
 - **Ethiopia first.** 18 Ethiopian stations, including Sheger FM 102.1, Fana FM 98.1, FM Addis 97.1, EBC 104.7, Ahadu 94.3, Bisrat 101.1, Ethio FM 107.8, Tizita FM, EthiOldies and more.
 - **Any country.** A picker with about 40 more countries, loaded live from the free [radio-browser.info](https://www.radio-browser.info) directory.
 - **Media keys and the Windows media flyout** work for normal streams.
-- **Knob-style window controls** for minimize, maximize (full-screen, scaled up) and close.
+- **Mini player.** A tiny always-on-top pill with the station, play/pause and next/previous. Drag it anywhere; press M or its knob to switch.
+- **Full-screen mode** keeps the card floating, with the frequency drawn huge and faint behind it.
+- **Knob-style window controls** for mini player, minimize, maximize and close.
 - **Remembers** your country, station and volume.
 
 ## Download
@@ -27,10 +31,11 @@ Requires Windows 10 or 11, 64-bit. The WebView2 runtime it uses is built into Wi
 | ← → | Previous / next station |
 | ↑ ↓ | Volume |
 | C | Country picker |
+| M | Mini player / full radio |
 | F11 | Maximize / restore |
-| Esc | Close picker, restore, or minimize |
+| Esc | Close picker, leave mini player, restore, or minimize |
 
-Start with `Radio.exe --play` to begin playing immediately.
+Start options: `--play` begins playing immediately, `--mini` opens as the mini player, `--max` opens full-screen.
 
 ## Build from source
 
